@@ -12,7 +12,7 @@ ids = ['agents', 'grafana', 'trello', 'azure', 'aws']
 configs = {
     'agents': {'url': 'https://agents.invalid/status\nhttps://hermes.invalid/export', 'token': 'synthetic-only'},
     'grafana': {'url': 'https://grafana.invalid/subpath/', 'token': 'synthetic-only',
-                'uid': 'prometheus', 'query': 'up', 'unit': 'nodes'},
+                'uid': '', 'query': '', 'unit': ''},
     'trello': {'feed': 'https://calendar.invalid/one.ics\nhttps://calendar.invalid/two.ics'},
     'azure': {'subscription': '00000000-0000-4000-8000-000000000001', 'budget': '100'},
     'aws': {'profile': 'fixture', 'budget': '100'},
@@ -72,6 +72,9 @@ def run(browser, phone=False, no_display=False, legacy=False, v8=False):
                         fail_list = False
                         return r.fulfill(status=503, json={'error': 'synthetic-response-must-not-appear'})
                     return r.fulfill(json={'datasources': [{'uid': 'prometheus', 'name': 'Production Prometheus'}]})
+                if action == 'catalog':
+                    assert payload == {'id': 'grafana', 'action': 'catalog', 'metric': {'uid': 'prometheus'}}
+                    return r.fulfill(json={'metrics': ['up', 'node_memory_MemAvailable_bytes', 'http_requests_total', 'custom_queue_depth']})
                 assert payload['key'] in 'QXYZ'
                 if action == 'clear':
                     assert set(payload) == {'id', 'action', 'key'}
@@ -109,6 +112,8 @@ def run(browser, phone=False, no_display=False, legacy=False, v8=False):
         expect(page.locator('#source-title .source-'+id)).to_be_visible()
 
     def fill(id):
+        if id == 'grafana':
+            page.locator('#source-fields details summary').click()
         for name, value in configurations[id].items():
             page.fill('#source-' + name, value)
 
@@ -161,6 +166,8 @@ def run(browser, phone=False, no_display=False, legacy=False, v8=False):
         empty()
         open_add('grafana')
         page.fill('#source-url', configs['grafana']['url'])
+        expect(page.locator('#source-uid')).to_be_hidden()
+        page.locator('#source-fields details summary').click()
         page.fill('#source-uid', 'prometheus')
         page.click('#source-save')
         expect(page.locator('#source-feedback')).to_contain_text('both')
@@ -189,20 +196,21 @@ def run(browser, phone=False, no_display=False, legacy=False, v8=False):
             page.locator(f'[data-metric="{key}"] button').click()
             expect(page.locator('#metric-dialog')).to_be_visible()
             expect(page.locator('#metric-datasource option')).to_have_count(2)
-            expect(page.locator('#metric-name')).to_have_attribute('maxlength', '20')
-            expect(page.locator('#metric-unit')).to_have_attribute('maxlength', '10')
-            page.fill('#metric-name', 'Non ASCII é')
-            assert not page.locator('#metric-name').evaluate('(n)=>n.checkValidity()')
-            page.fill('#metric-name', f'Cluster {index}')
-            page.select_option('#metric-datasource', 'prometheus')
-            expect(page.locator('#metric-uid')).to_have_value('prometheus')
-            for preset, query in [('up', 'sum(up)'), ('cpu', 'node_cpu_seconds_total'),
-                                  ('memory', 'node_memory_MemAvailable_bytes'), ('requests', 'http_requests_total')]:
-                page.select_option('#metric-preset', preset)
-                assert query in page.input_value('#metric-query')
-            page.fill('#metric-query', 'sum(up)')
-            expect(page.locator('#metric-preset')).to_have_value('')
-            page.fill('#metric-unit', 'nodes')
+            expect(page.locator('#metric-datasource')).to_have_value('prometheus')
+            expect(page.locator('#metric-query')).to_be_hidden()
+            expect(page.locator('#metric-choice option')).to_have_count(5)
+            page.select_option('#metric-choice', 'custom_queue_depth')
+            expect(page.locator('#metric-query')).to_have_value('avg(custom_queue_depth)')
+            expect(page.locator('#metric-value')).to_have_text('42.5')
+            page.get_by_role('button', name='Available targets', exact=True).click()
+            expect(page.locator('#metric-value')).to_have_text('42.5')
+            expect(page.locator('#metric-query')).to_have_value('sum(up)')
+            expect(page.locator('#metric-name')).to_have_value('Available targets')
+            if key == 'X' and not no_display:
+                page.locator('#metric-dialog').screenshot(path=out / 'grafana-editor.png')
+            if key != 'Q':
+                page.locator('#metric-advanced summary').click()
+                page.fill('#metric-name', f'Cluster {index}')
             if key == 'X':
                 fail = True
                 page.click('#metric-preview')
@@ -215,17 +223,15 @@ def run(browser, phone=False, no_display=False, legacy=False, v8=False):
                 fail = True
                 page.click('#metric-save')
                 expect(page.locator('#metric-feedback')).to_contain_text('Could not save')
-                expect(page.locator('#metric-name')).to_have_value('Cluster 1')
+                expect(page.locator('#metric-name')).to_have_value('Available targets')
                 assert 'synthetic-response-must-not-appear' not in page.locator('body').inner_text()
             page.click('#metric-save')
             expect(page.locator('#metric-feedback')).to_have_text('Metric saved.')
-            assert metrics[key] == dict(uid='prometheus', name=f'Cluster {index}', query='sum(up)', unit='nodes')
+            assert metrics[key] == dict(uid='prometheus', name='Available targets' if key == 'Q' else f'Cluster {index}', query='sum(up)', unit='nodes')
             shot('metric-'+key)
-            if key == 'X' and not no_display:
-                page.locator('#metric-dialog').screenshot(path=out / 'grafana-editor.png')
             page.click('#metric-back')
         page.reload()
-        expect(page.locator('[data-metric="Q"] strong')).to_have_text('Cluster 1')
+        expect(page.locator('[data-metric="Q"] strong')).to_have_text('Available targets')
         fail_list = True
         page.locator('[data-metric="Z"] button').click()
         expect(page.locator('#metric-feedback')).to_contain_text('Enter a UID manually')
@@ -243,10 +249,16 @@ def run(browser, phone=False, no_display=False, legacy=False, v8=False):
         page.click('#metric-back')
         expect(page.locator('[data-metric="Z"] strong')).to_have_text('Metric 4')
         page.locator('[data-metric="Y"] button').click()
+        expect(page.locator('#metric-query')).to_have_value('sum(up)')
+        page.locator('#metric-advanced summary').click()
+        page.fill('#metric-query', 'max(up) + 1')
+        page.click('#metric-save')
+        expect(page.locator('#metric-feedback')).to_have_text('Metric saved.')
         page.fill('#metric-name', 'Unsaved')
         page.keyboard.press('Escape')
         page.locator('[data-metric="Y"] button').click()
         expect(page.locator('#metric-name')).to_have_value('Cluster 3')
+        expect(page.locator('#metric-query')).to_have_value('max(up) + 1')
         page.click('#metric-back')
 
         page.locator('#aws-settings button').click()
@@ -283,6 +295,11 @@ def run(browser, phone=False, no_display=False, legacy=False, v8=False):
                     group.locator('summary').click()
         assert device['pages'] == ('rbEIJLGQXYZUVNO' if v8 else 'rbEIJLGQUVNO')
         expect(page.locator('#widget-order .tile-kicker .source-logo')).to_have_count(13 if v8 else 10)
+        for col,keys in enumerate(['E','I','J','L','G','QXYZ' if v8 else 'Q','U','V','NO'],18):
+            for key in keys:
+                title=page.locator(f'#widget-order [data-key="{key}"] .tile-title')
+                mask=title.evaluate('n=>{const s=getComputedStyle(n,"::before");return [s.maskImage,s.maskPosition.split(" ")[0]]}')
+                assert 'tiles.webp' in mask[0] and abs(float(mask[1].rstrip('%'))-col*100/27)<.001, (key,mask)
         assert page.locator('#widget-order > li').last.get_attribute('data-key') == 's'
         if not phone:
             keys = 'QXYZ' if v8 else 'Q'
@@ -296,6 +313,10 @@ def run(browser, phone=False, no_display=False, legacy=False, v8=False):
                 preview = tile.locator('.tile-preview')
                 position = preview.evaluate('n=>getComputedStyle(n).backgroundPositionX')
                 assert abs(float(position.rstrip('%')) - 8*100/27) < .001
+                for theme, row in [('dark', 200/3), ('light', 100)]:
+                    page.locator('body').evaluate('(n,t)=>n.dataset.theme=t', theme)
+                    actual = preview.evaluate('n=>getComputedStyle(n).backgroundPositionY')
+                    assert abs(float(actual.rstrip('%')) - row) < .001
         else:
             assert page.locator('.metric-configure').count() == 0
         if not v8:

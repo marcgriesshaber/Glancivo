@@ -613,14 +613,15 @@ function renderMetricCards() {
   for (const key of metricKeys) {
     const card = host.querySelector(`[data-metric="${key}"]`);
     card.querySelector('strong').textContent = widgetName(key);
-    card.querySelector('small').textContent = grafanaMetrics[key] ? 'Configured · Prometheus' : 'Ready to configure';
+    card.querySelector('button').textContent = grafanaMetrics[key] ? 'Configure' : 'Choose metric';
+    card.querySelector('small').textContent = grafanaMetrics[key] ? 'Configured · Prometheus' : key === 'Q' ? 'Start here · choose your first metric' : 'Ready to configure';
   }
 }
 for (const key of metricKeys) {
   const card = node('div','metric-card'); card.dataset.metric = key;
   const copy = node('div',''); copy.append(node('strong',''),node('small',''));
-  const button = node('button','','Configure'); button.type = 'button';
-  button.onclick = () => openMetric(key); card.append(copy,button); el('grafana-metrics').append(card);
+  const button = node('button','','Choose metric'); button.type = 'button';
+  button.onclick = () => openMetric(key); card.append(sourceLogo('grafana'),copy,button); el('grafana-metrics').append(card);
 }
 for (const [key,[label]] of Object.entries(metricPresets)) el('metric-preset').add(new Option(label,key));
 function closeMetric() { if (metricBusy) return; metricSession++; metricDialog.close(); metricForm.reset(); metricKey=''; }
@@ -638,36 +639,141 @@ async function metricRequest(action, key, metric) {
 async function openMetric(key) {
   if (phone || metricBusy || sourceStates?.grafana !== 'connected') return;
   metricKey=key; const session=++metricSession, saved=grafanaMetrics[key];
-  metricForm.reset();
+  metricForm.reset(); el('metric-advanced').open=false; catalogSequence++; metricCatalog=[]; renderCatalog();
+  el('metric-suggestions').replaceChildren();
   el('metric-title').textContent=`Configure ${widgetName(key)}`;
   for (const field of ['name','uid','query','unit']) el('metric-'+field).value=saved?.[field] || '';
-  el('metric-datasource').replaceChildren(new Option('Enter datasource UID manually',''));
+  describeMetric();
+  el('metric-datasource').replaceChildren(new Option('Choose a data source',''));
   el('metric-feedback').textContent='Loading datasources…'; el('metric-value').textContent='—';
   el('metric-clear').disabled=!saved; metricDialog.showModal();
   try {
+    const initialUid=el('metric-uid').value;
     const data=await metricRequest('list');
-    if (session !== metricSession) return;
+    if (session !== metricSession || el('metric-uid').value!==initialUid) return;
     for (const ds of data.datasources || []) if (typeof ds.uid === 'string' && typeof ds.name === 'string') el('metric-datasource').add(new Option(ds.name,ds.uid));
     el('metric-datasource').value=[...el('metric-datasource').options].some(o=>o.value===el('metric-uid').value) ? el('metric-uid').value : '';
-    el('metric-feedback').textContent='Choose a datasource or enter its UID.';
-  } catch { if (session===metricSession) el('metric-feedback').textContent='Could not list datasources. Enter a UID manually.'; }
+    if (!saved && el('metric-datasource').options.length===2) el('metric-datasource').selectedIndex=1;
+    if (el('metric-datasource').options.length===1) throw Error();
+    if (el('metric-datasource').value) { el('metric-uid').value=el('metric-datasource').value; await loadCatalog(saved); }
+    else el('metric-feedback').textContent='Choose your data source to discover metrics.';
+  } catch { if (session===metricSession) { el('metric-feedback').textContent='Could not list datasources. Enter a UID manually in Advanced.'; el('metric-advanced').open=true; } }
 }
-el('metric-datasource').onchange=()=> { el('metric-uid').value=el('metric-datasource').value; el('metric-value').textContent='—'; };
-el('metric-uid').oninput=()=> { el('metric-datasource').value=''; };
+el('metric-datasource').onchange=()=> {
+  el('metric-uid').value=el('metric-datasource').value;
+  for (const f of ['name','unit','query','search','preset']) el('metric-'+f).value='';
+  el('metric-value').textContent='—'; describeMetric(); loadCatalog();
+};
+el('metric-uid').oninput=()=> { el('metric-datasource').value=''; catalogSequence++; metricCatalog=[]; renderCatalog(); el('metric-suggestions').replaceChildren(); };
 el('metric-preset').onchange=()=> {
   const preset=metricPresets[el('metric-preset').value];
-  if (preset) { el('metric-query').value=preset[1]; el('metric-unit').value=preset[2]; }
+  if (preset) { el('metric-name').value=preset[0]; el('metric-query').value=preset[1]; el('metric-unit').value=preset[2]; }
   el('metric-value').textContent='—';
 };
 metricForm.addEventListener('input',e=> { el('metric-value').textContent='—'; if (e.target.id==='metric-query') el('metric-preset').value=''; });
+let metricCatalog=[], catalogSequence=0, previewSequence=0;
+const commonMetrics = [
+  ['up','Available targets','nodes','sum'],
+  ['node_memory_MemAvailable_bytes','Available memory','bytes','sum'],
+  ['http_requests_total','Total requests','requests','sum'],
+  ['process_resident_memory_bytes','App memory','bytes','avg'],
+  ['prometheus_tsdb_head_series','Active series','series','sum']
+];
+function renderCatalog() {
+  const select=el('metric-choice'), chosen=select.value, term=el('metric-search').value.toLowerCase();
+  select.replaceChildren(new Option('Choose a metric',''));
+  for (const name of metricCatalog.filter(n=>n.toLowerCase().includes(term))) select.add(new Option(name,name));
+  select.value=chosen;
+}
+function describeMetric() {
+  el('metric-caption').textContent=el('metric-name').value.trim() || 'Live preview';
+  const unit=el('metric-unit').value.trim();
+  el('metric-suffix').textContent=el('metric-value').textContent==='1' && unit==='nodes' ? 'node' : unit;
+  el('metric-aggregation').parentElement.hidden=!el('metric-choice').value;
+  for (const button of el('metric-suggestions').children) button.setAttribute('aria-pressed',String(button.dataset.query===el('metric-query').value));
+}
+async function loadCatalog(saved) {
+  const session=metricSession, sequence=++catalogSequence, uid=el('metric-uid').value;
+  ++previewSequence; metricCatalog=[]; renderCatalog(); el('metric-suggestions').replaceChildren();
+  if (!uid) { el('metric-feedback').textContent='Select a data source first.'; return; }
+  el('metric-feedback').textContent='Finding available metrics…';
+  try {
+    const data=await metricRequest('catalog',null,{uid});
+    if (session!==metricSession || sequence!==catalogSequence) return;
+    metricCatalog=[...new Set((data.metrics || []).filter(n=>typeof n==='string' && /^[a-zA-Z_:][a-zA-Z0-9_:]*$/.test(n)))].sort();
+    renderCatalog();
+    for (const [key,required] of [['cpu',['node_cpu_seconds_total']],['memory',['node_memory_MemAvailable_bytes','node_memory_MemTotal_bytes']],['requests',['http_requests_total']]]) {
+      if (!required.every(n=>metricCatalog.includes(n))) continue;
+      const button=node('button','metric-suggestion',metricPresets[key][0]); button.type='button';
+      button.dataset.query=metricPresets[key][1];
+      button.onclick=()=> { el('metric-choice').value=''; el('metric-preset').value=key; el('metric-preset').onchange(); livePreview(); };
+      el('metric-suggestions').append(button);
+    }
+    for (const [name,label,,method] of commonMetrics) if (metricCatalog.includes(name)) {
+      const button=node('button','metric-suggestion',label); button.type='button';
+      button.dataset.query=`${method}(${name})`;
+      button.onclick=()=> { el('metric-search').value=''; renderCatalog(); el('metric-choice').value=name; chooseMetric(true); };
+      el('metric-suggestions').append(button);
+    }
+    el('metric-feedback').textContent=metricCatalog.length ? 'Choose a suggestion or browse your metrics below.' : 'No metrics found. You can enter a custom query in Advanced.';
+    if (saved && saved.query===el('metric-query').value) {
+      const parts=/^(avg|sum|max|min|count)\(([a-zA-Z_:][a-zA-Z0-9_:]*)\)$/.exec(saved.query);
+      if (parts && metricCatalog.includes(parts[2])) {
+        el('metric-choice').value=parts[2]; el('metric-aggregation').value=parts[1];
+      }
+      describeMetric();
+      el('metric-feedback').textContent='Saved metric. Preview to refresh the value.';
+    }
+  } catch {
+    if (session===metricSession && sequence===catalogSequence) el('metric-feedback').textContent='Metric discovery unavailable. Use Advanced for a custom query.';
+  }
+}
+function chooseMetric(suggested=false) {
+  const name=el('metric-choice').value; if (!name) return;
+  const common=commonMetrics.find(m=>m[0]===name);
+  if (suggested && common) el('metric-aggregation').value=common[3];
+  el('metric-name').value=(common?.[1] || name.replace(/_/g,' ')).slice(0,20);
+  el('metric-unit').value=common?.[2] || (name.endsWith('_bytes') ? 'bytes' : name.endsWith('_seconds') ? 's' : name.endsWith('_ratio') ? 'ratio' : '');
+  el('metric-query').value=el('metric-aggregation').value+'('+name+')';
+  el('metric-preset').value=''; livePreview();
+}
+async function livePreview() {
+  describeMetric();
+  const session=metricSession, sequence=++previewSequence;
+  const metric=Object.fromEntries(['uid','name','query','unit'].map(f=>[f,el('metric-'+f).value.trim()]));
+  el('metric-value').textContent='…'; el('metric-feedback').textContent='Loading live preview…';
+  try {
+    const result=await metricRequest('preview',metricKey,metric);
+    if (session!==metricSession || sequence!==previewSequence) return;
+    el('metric-value').textContent=typeof result.value==='string' ? result.value : '—';
+    describeMetric();
+    el('metric-feedback').textContent='Live preview · ready to save';
+  } catch { if (session===metricSession && sequence===previewSequence) { el('metric-value').textContent='—'; el('metric-feedback').textContent='Could not preview metric. Try Preview again or check Advanced.'; } }
+}
+el('metric-search').oninput=renderCatalog;
+el('metric-choice').onchange=()=>chooseMetric(true);
+el('metric-aggregation').onchange=()=>chooseMetric();
+metricForm.addEventListener('input',e=>{
+  ++previewSequence;
+  if (['metric-preset','metric-query','metric-uid'].includes(e.target.id)) el('metric-choice').value='';
+  if (['metric-search','metric-choice'].includes(e.target.id) && !el('metric-choice').value && !el('metric-advanced').open) {
+    for (const f of ['name','query','unit','preset']) el('metric-'+f).value='';
+    el('metric-feedback').textContent='Select a metric to preview it.';
+  }
+  describeMetric();
+});
 async function changeMetric(action) {
   if (phone || metricBusy || !metricKey) return;
   if (action !== 'clear' && !metricForm.reportValidity()) return;
   const key=metricKey, metric=Object.fromEntries(['uid','name','query','unit'].map(field=>[field,el('metric-'+field).value.trim()]));
-  if (action !== 'clear' && (!/^[ -~]{1,20}$/.test(metric.name) || !metric.uid || !metric.query || metric.unit.length > 10)) {
-    el('metric-feedback').textContent='Enter a name of 1–20 ASCII characters, datasource UID and query. Units can contain up to 10 characters.'; return;
+  if (action!=='clear' && !metric.query && !el('metric-advanced').open) {
+    el('metric-feedback').textContent=metric.uid ? 'Choose a metric first.' : 'Choose a data source first.';
+    el(metric.uid ? 'metric-choice' : 'metric-datasource').focus(); return;
   }
-  metricBusy=true;
+  if (action !== 'clear' && (!/^[ -~]{1,20}$/.test(metric.name) || !metric.uid || !metric.query || metric.unit.length > 10)) {
+    el('metric-advanced').open=true; el('metric-feedback').textContent='Choose a metric above, or complete the custom query in Advanced. The name needs 1–20 ASCII characters.'; return;
+  }
+  ++previewSequence; ++catalogSequence; metricBusy=true;
   const controls=[...metricForm.querySelectorAll('button,input,textarea,select')];
   controls.forEach(n=>n.disabled=true); el('metric-back').disabled=true;
   el('metric-feedback').textContent=action==='preview' ? 'Running query…' : action==='save' ? 'Saving metric…' : 'Clearing metric…';
@@ -675,8 +781,12 @@ async function changeMetric(action) {
   try {
     const result=await metricRequest(action,key,action==='clear' ? null : metric);
     if (action!=='clear' && typeof result.value!=='string') throw Error();
-    if (action==='clear') { delete grafanaMetrics[key]; metricForm.reset(); el('metric-value').textContent='—'; }
-    else { el('metric-value').textContent=result.value; if (action==='save') grafanaMetrics[key]=metric; }
+    if (action==='clear') {
+      delete grafanaMetrics[key]; const uid=el('metric-datasource').value;
+      metricForm.reset(); el('metric-value').textContent='—';
+      el('metric-datasource').value=el('metric-uid').value=uid; renderCatalog(); describeMetric();
+    }
+    else { el('metric-value').textContent=result.value; describeMetric(); if (action==='save') grafanaMetrics[key]=metric; }
     el('metric-feedback').textContent=action==='save' ? 'Metric saved.' : action==='clear' ? 'Metric cleared.' : 'Live query result';
     tileSignature=null; render();
   } catch { el('metric-feedback').textContent='Could not '+action+' metric. Check Grafana access and query, then retry.'; }
@@ -694,7 +804,7 @@ let sourceStates = null, sourceId = '', sourceBusy = false;
 const sourceDialog = el('source-dialog'), sourceForm = el('source-form');
 const sourceDefinitions = {
   agents:{name:'AI Agents',help:'Read Hermes exporter or agent status endpoints. Enter one URL per line. An access token is optional.',fields:[['url','Endpoint URLs','textarea',true],['token','Access token (optional)','password']]},
-  grafana:{name:'Grafana',help:'Read firing alerts from Grafana, including self-hosted subpaths. For a Prometheus metric, provide both datasource UID and query.',fields:[['url','Grafana URL','url',true],['token','Access token (optional)','password'],['uid','Prometheus datasource UID (optional)','text'],['query','Prometheus query (optional)','textarea'],['unit','Unit (optional)','text']]},
+  grafana:{name:'Grafana',help:'Connect your Grafana, then choose a metric to show on your display. Your optional access token stays on this computer.',fields:[['url','Grafana URL','url',true],['token','Access token (optional)','password'],['uid','Prometheus datasource UID (optional)','text'],['query','Prometheus query (optional)','textarea'],['unit','Unit (optional)','text']]},
   trello:{name:'Trello',help:'Read due dates from private iCalendar links, one per line. Treat these links like passwords.',fields:[['feed','Private iCalendar links','textarea',true]]},
   azure:{name:'Azure',help:'Uses the existing Azure CLI login on this computer (az login). Leave subscription blank to use the current subscription.',fields:[['subscription','Subscription GUID (optional)','text'],['budget','Monthly budget (optional)','text']]},
   aws:{name:'AWS',help:'Uses an existing AWS profile via aws configure export-credentials, or the companion’s environment. Leave profile blank to use the default.',fields:[['profile','AWS profile (optional)','text'],['budget','Monthly budget (optional)','text']]}
@@ -718,7 +828,10 @@ for (const [id,def] of Object.entries(sourceDefinitions)) {
   const manage = node('button','','Disconnect '+def.name); manage.type='button'; manage.hidden=phone;
   manage.onclick=() => openSource(id,true);
   card.append(heading,info,manage);
-  if (id==='grafana') card.append(el('grafana-metrics'));
+  if (id==='grafana') {
+    if (!phone) info.textContent='Choose up to four metrics, then add them to your display under Widgets.';
+    card.insertBefore(el('grafana-metrics'),manage);
+  }
   el('sources-settings').append(card);
 }
 function renderSources() {
@@ -747,14 +860,17 @@ function openSource(id,disconnect) {
   el('source-help').textContent = disconnect ? 'Remove this connection from the companion. Its display pages can be removed under Widgets.' : def.help;
   sourceForm.dataset.disconnect = String(disconnect);
   el('source-save').textContent = disconnect ? 'Disconnect' : 'Connect '+def.name;
+  let advanced;
+  if (!disconnect && id==='grafana') { advanced=node('details','source-advanced'); advanced.append(node('summary','','Advanced · manual metric (restricted accounts)')); }
   if (!disconnect) for (const [name,text,type,required] of def.fields) {
     const label = node('label','',text), input = node(type === 'textarea' ? 'textarea' : 'input','');
     input.id='source-'+name; input.name=name; input.required=!!required;
     if (type !== 'textarea') input.type=type;
     else input.rows=3;
     input.autocomplete='off'; input.spellcheck=false; input.maxLength=type==='textarea'?8192:2048;
-    label.htmlFor=input.id; label.append(input); el('source-fields').append(label);
+    label.htmlFor=input.id; label.append(input); (advanced && ['uid','query','unit'].includes(name) ? advanced : el('source-fields')).append(label);
   }
+  if (advanced) el('source-fields').append(advanced);
   sourceDialog.showModal();
 }
 el('source-back').onclick=closeSource;

@@ -1,6 +1,11 @@
 # Grafana widgets
 
-Connect your Grafana instance once on the companion computer. In **Account → Grafana**, configure up to four pages, for example CPU usage, memory, API latency and request rate. Choose a Prometheus datasource or enter its UID manually, select a preset or enter one PromQL expression, then choose a display name and unit. **Preview** reads a live value without saving. **Save metric** checks it again and stores just this page. The unit is a label; convert values in PromQL. Add the configured pages under **Widgets**. Each active metric also has a **Configure** button. Clearing a metric leaves the other pages intact.
+1. On the companion computer, connect with your Grafana URL (including any subpath) and a read-only token if required.
+2. Under **Account → Grafana**, click **Choose metric**. Pick a Prometheus source from the list. If there is only one, it is selected automatically.
+3. Click a suggested measurement or search the names reported by your source and select one. The companion builds the query, fills in a short title, suggests a unit when known and previews the current value. For multiple series, use **Combine values** to choose an average, maximum, minimum, sum or count.
+4. Click **Save metric** and add the page under **Widgets**. Repeat for up to four pages on the same Grafana instance. Use **Configure** to edit one without affecting the others.
+
+**Advanced** is optional. Use it to change the title or unit, supply a custom PromQL expression, or enter a UID manually if discovery is restricted. A unit is a label, not a conversion. Suggestions depend on metric names; a matching name does not guarantee current samples. No dashboard editing rights are needed.
 
 ![Grafana metric editor with test data](assets/companion/grafana-editor.png)
 
@@ -70,7 +75,9 @@ the metric detail with at most 10 ASCII characters. Metric values contain only
 the number; notes are empty. Supplied names and units are limited to 256 input characters. Charts are empty because
 an instant sample supplies no historical series; no chart data is invented.
 
-## Datasource discovery
+## Datasource and metric discovery
+
+Selecting a source reads `api/datasources/proxy/uid/UID/api/v1/label/__name__/values` through the same Grafana connection. The desktop receives only classic Prometheus metric identifiers, not series labels. The picker filters them locally. Metric discovery is not part of periodic display updates. If access is denied or the result exceeds the response limit, use **Advanced**. A viewer who can list Prometheus sources can connect without Grafana alert permissions; saving still requires a successful single-value query.
 
 `await listGrafana({url, token})` uses GET `api/datasources` under the same base
 subpath, DNS pinning, authentication, timeout and body limits. It returns an array

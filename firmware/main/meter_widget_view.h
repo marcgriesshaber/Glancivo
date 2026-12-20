@@ -23,19 +23,19 @@ typedef struct {
 } widget_design_t;
 
 static const widget_design_t widget_designs[] = {
-    {'E', "Active agents", LV_SYMBOL_PLAY, "AGENT FLEET / RUNNING", 0xA78BFA, WV_COLUMNS},
-    {'I', "Waiting for input", LV_SYMBOL_PAUSE, "INPUT & APPROVAL QUEUE", 0xFBBF24, WV_PULSE},
-    {'J', "Completed tasks", LV_SYMBOL_OK, "SINCE EXPORTER START", 0x34D399, WV_COLUMNS},
-    {'L', "Tool calls", LV_SYMBOL_CHARGE, "", 0xA78BFA, WV_STEPS},
-    {'G', "Firing alerts", LV_SYMBOL_WARNING, "GRAFANA / ALERTING", 0xFF9830, WV_PULSE},
-    {'Q', "Metric 1", LV_SYMBOL_CHARGE, "", 0xF46800, WV_STEPS},
-    {'X', "Metric 2", LV_SYMBOL_CHARGE, "", 0xF46800, WV_STEPS},
-    {'Y', "Metric 3", LV_SYMBOL_CHARGE, "", 0xF46800, WV_STEPS},
-    {'Z', "Metric 4", LV_SYMBOL_CHARGE, "", 0xF46800, WV_STEPS},
-    {'U', "Due today", LV_SYMBOL_LIST, "", 0x579DFF, WV_STACK},
-    {'V', "Next deadline", LV_SYMBOL_BELL, "TRELLO / DUE NEXT", 0x579DFF, WV_COUNTDOWN},
-    {'N', "Monthly cost", LV_SYMBOL_UPLOAD, "AZURE / MONTH TO DATE", 0x00A4EF, WV_COUNTDOWN},
-    {'O', "Monthly cost", LV_SYMBOL_UPLOAD, "AWS / MONTH TO DATE", 0xFF9900, WV_COUNTDOWN},
+    {'E', "Active agents", "", "AGENT FLEET / RUNNING", 0xA78BFA, WV_COLUMNS},
+    {'I', "Waiting for input", "", "INPUT & APPROVAL QUEUE", 0xFBBF24, WV_PULSE},
+    {'J', "Completed tasks", "", "SINCE EXPORTER START", 0x34D399, WV_COLUMNS},
+    {'L', "Tool calls", "", "", 0xA78BFA, WV_STEPS},
+    {'G', "Firing alerts", "", "GRAFANA / ALERTING", 0xFF9830, WV_PULSE},
+    {'Q', "Metric 1", "", "", 0xF46800, WV_STEPS},
+    {'X', "Metric 2", "", "", 0xF46800, WV_STEPS},
+    {'Y', "Metric 3", "", "", 0xF46800, WV_STEPS},
+    {'Z', "Metric 4", "", "", 0xF46800, WV_STEPS},
+    {'U', "Due today", "", "", 0x579DFF, WV_STACK},
+    {'V', "Next deadline", "", "TRELLO / DUE NEXT", 0x579DFF, WV_COUNTDOWN},
+    {'N', "Monthly cost", "", "AZURE / MONTH TO DATE", 0x00A4EF, WV_COUNTDOWN},
+    {'O', "Monthly cost", "", "AWS / MONTH TO DATE", 0xFF9900, WV_COUNTDOWN},
     {'D', "Today", "", "", COLOR_HEALTHY, WV_BARS},
     {'W', "This week", "", "", COLOR_BLUE, WV_BARS},
     {'K', "Daily target", "", "", COLOR_ATTENTION, WV_COUNTDOWN},
@@ -309,21 +309,37 @@ static void widget_render(char key, const meter_widget_data_t *data)
                 break;
             }
         }
+        bool source = brand != NULL;
         if (logo) lv_image_set_src(widget_view.mark, logo);
+        lv_obj_set_pos(widget_view.mark, 34, source ? 16 : 22);
         lv_obj_set_style_image_recolor_opa(widget_view.mark, github ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
         lv_obj_set_flag(widget_view.mark, LV_OBJ_FLAG_HIDDEN, !logo);
-        lv_obj_set_pos(widget_view.brand, logo ? 76 : 34, 25);
+        lv_obj_set_pos(widget_view.brand, source ? 90 : logo ? 76 : 34, 25);
         lv_obj_set_width(widget_view.brand, github ? 156 : 198);
         widget_text_set(widget_view.brand, github ? "GitHub" : key == 'z' ? "System" : clockodo ? "Clockodo" : brand ? brand : "Harness");
         widget_text_set(widget_view.title, design->title);
         widget_text_set(widget_view.eyebrow, design->caption);
         lv_obj_set_style_text_color(widget_view.brand, lv_color_hex(COLOR_PRIMARY_TEXT), 0);
         widget_text_set(widget_view.icon, design->symbol);
-        bool pr = key == 'h' || key == 'm' || clockodo;
+        const lv_image_dsc_t *metric = NULL;
+        switch (key) {
+            case 'E': metric = &source_bot; break;
+            case 'I': metric = &source_chat; break;
+            case 'J': metric = &source_checklist; break;
+            case 'L': metric = &source_tools; break;
+            case 'G': metric = &source_bell; break;
+            case 'Q': case 'X': case 'Y': case 'Z': metric = &source_chart; break;
+            case 'U': metric = &source_calendar; break;
+            case 'V': metric = &source_clock; break;
+            case 'N': case 'O': metric = &source_wallet; break;
+            default: break;
+        }
+        bool pr = key == 'h' || key == 'm' || clockodo || metric;
+        lv_obj_set_pos(widget_view.pr_icon, 408, metric ? 77 : 80);
         lv_obj_set_flag(widget_view.icon, LV_OBJ_FLAG_HIDDEN, pr);
         lv_obj_set_flag(widget_view.pr_icon, LV_OBJ_FLAG_HIDDEN, !pr);
         if (pr) {
-            lv_image_set_src(widget_view.pr_icon, key == 'D' ? &clockodo_day : key == 'W' ? &clockodo_week :
+            lv_image_set_src(widget_view.pr_icon, metric ? metric : key == 'D' ? &clockodo_day : key == 'W' ? &clockodo_week :
                              key == 'K' ? &clockodo_target : key == 'h' ? &github_p : &github_v);
             lv_obj_set_style_image_recolor(widget_view.pr_icon, lv_color_hex(design->accent), 0);
             lv_obj_set_style_image_recolor_opa(widget_view.pr_icon, LV_OPA_COVER, 0);

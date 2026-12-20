@@ -1,7 +1,7 @@
 """Refresh only the source tiles in the shared settings sprite, using LVGL."""
 from pathlib import Path
 from PIL import Image
-import os, subprocess, sys, tempfile
+import os, runpy, subprocess, sys, tempfile
 
 sim = Path(sys.argv[1]).resolve()
 sprite = Path(__file__).resolve().parents[1] / 'public/tiles.webp'
@@ -9,6 +9,14 @@ canvas = Image.open(sprite).convert('RGBA')
 for col,name in enumerate(('agents','grafana','trello','azure','aws'),13):
     mark = Image.open(Path(__file__).parent/'marks'/f'{name}.png')
     assert mark.size == (140,140)
+    canvas.paste(mark,(140*col,420))
+# The web title masks and firmware use the same artwork. Keep cell 27 for Clockodo.
+symbols = runpy.run_path(str(Path(__file__).with_name('source-symbols.py')))['symbols']()
+for col,name in enumerate(('bot','chat','checklist','tools','bell','chart','calendar','clock','wallet'),18):
+    mark = Image.new('RGBA',(140,140),'white')
+    # Quantize only the mask, not the widget previews or the provider logos.
+    mask = symbols[name].resize(mark.size,Image.Resampling.BILINEAR)
+    mark.putalpha(mask.point(lambda n: round(n*2/255)*255/2))
     canvas.paste(mark,(140*col,420))
 assert canvas.size == (3920,560)
 with tempfile.TemporaryDirectory() as tmp:

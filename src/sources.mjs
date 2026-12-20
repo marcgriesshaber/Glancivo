@@ -2,7 +2,7 @@ import {readFileSync, writeFileSync, renameSync, rmSync} from 'node:fs';
 import {randomUUID} from 'node:crypto';
 import {join} from 'node:path';
 import {readAgents} from './agents.mjs';
-import {readGrafana,listGrafana} from './grafana.mjs';
+import {readGrafana,listGrafana,listGrafanaMetrics} from './grafana.mjs';
 import {readTrello} from './trello.mjs';
 import {readCloud} from './cloud-costs.mjs';
 
@@ -54,7 +54,12 @@ export function createSources({stateDirectory,clock=Date.now,readers={}}) {
     try {
       const tiles = await s.read(config);
       if (save && s.id === 'grafana' && metricKeys.some(k=>config['query'+suffix(k)] && !tiles[k])) return false;
-      if (s.version !== version || ![...s.def.keys].some(k => tiles[k]?.value && tiles[k].value !== '--')) return false;
+      const hasData = [...s.def.keys].some(k => tiles[k]?.value && tiles[k].value !== '--');
+      // A metrics-only viewer may list/query Prometheus but not read alerts.
+      // Let them configure the first metric without requiring a manual query.
+      if (!hasData && !(s.id === 'grafana' && !metricKeys.some(k=>config['query'+suffix(k)]) &&
+          (await listGrafana(config)).length)) return false;
+      if (s.version !== version) return false;
       if (save) persist(s.path,config);
       // Only consecutive measured samples, never extrapolate from a single value.
       if (save || s.status === 'error') s.history = {};
@@ -89,7 +94,12 @@ export function createSources({stateDirectory,clock=Date.now,readers={}}) {
     }
   }
   return {
-    status:()=>Object.fromEntries([...slots].map(([id,s])=>[id,s.status])),
+    status() {
+      // Restore the editor after a restart even if no display has requested a page.
+      const g = slots.get('grafana');
+      if (g.status === 'loading' && !g.busy && g.config) void refresh(g,g.config,false);
+      return Object.fromEntries([...slots].map(([id,s])=>[id,s.status]));
+    },
     metrics() {
       const c = slots.get('grafana').config ?? {};
       return Object.fromEntries(metricKeys.filter(k=>c['query'+suffix(k)]).map(k=>[k,
@@ -99,7 +109,12 @@ export function createSources({stateDirectory,clock=Date.now,readers={}}) {
       const s = slots.get('grafana'), config = s.config;
       if (id !== 'grafana' || !config) throw Error();
       const auth = {url:config.url,token:config.token};
-      if (action === 'list') return {datasources:await listGrafana(auth)};
+      if (action === 'list' || action === 'catalog') {
+        const data = action === 'list' ? {datasources:await listGrafana(auth)} :
+          {metrics:await listGrafanaMetrics(auth,metric?.uid)};
+        if (s.config !== config) throw Error();
+        return data;
+      }
       if (!metricKeys.includes(key) || !['save','preview','clear'].includes(action)) throw Error();
       const next = {...config};
       for (const f of fields) delete next[f+suffix(key)];
@@ -109,7 +124,7 @@ export function createSources({stateDirectory,clock=Date.now,readers={}}) {
         if (!values.uid || !values.query || values.name?.length > 20 || values.unit?.length > 10) throw Error();
         for (const [f,v] of Object.entries(values)) next[f+suffix(key)] = v;
         // Only query the edited metric. An unrelated broken panel must not block editing.
-        tile = (await s.read({...auth,...values})).Q;
+        tile = (await s.read({...auth,...values},{includeAlerts:false})).Q;
         if (!tile || s.config !== config) throw Error();
         if (!values.name) tile.label = 'Metric '+(metricKeys.indexOf(key)+1);
         if (action === 'preview') return {value:tile.value};

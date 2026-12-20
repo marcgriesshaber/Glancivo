@@ -113,7 +113,7 @@ async function connect(config) {
 }
 
 /** Read independent Grafana summaries. Failed resources are omitted, never guessed. */
-export async function readGrafana(config = {}) {
+export async function readGrafana(config = {}, {includeAlerts = true} = {}) {
   validateConnection(config);
   const slots = ['', '2', '3', '4'].map((suffix, index) => {
     const {['uid' + suffix]: uid = '', ['query' + suffix]: query = '',
@@ -134,7 +134,8 @@ export async function readGrafana(config = {}) {
     try { result[key] = convert(await getJSON(new URL(path, base), token, addresses, signal)); }
     catch { /* No response bodies, credentials, URLs or server errors escape. */ }
   };
-  const tasks = [read('G', 'api/alertmanager/grafana/api/v2/alerts?active=true&silenced=false&inhibited=false', alerts)];
+  const tasks = [];
+  if (includeAlerts) tasks.push(read('G', 'api/alertmanager/grafana/api/v2/alerts?active=true&silenced=false&inhibited=false', alerts));
   for (const {uid, query, unit, name, key, index} of slots) {
     if (uid && query) tasks.push(read(key,
       `api/datasources/proxy/uid/${encodeURIComponent(uid)}/api/v1/query?${new URLSearchParams({query})}`,
@@ -142,6 +143,24 @@ export async function readGrafana(config = {}) {
   }
   await Promise.all(tasks);
   return result;
+}
+
+// Only fetch the metric dictionary on explicit desktop selection, never on a
+// display poll. Return classic identifiers, not label values or server messages.
+export async function listGrafanaMetrics(config, uid) {
+  if (typeof uid !== 'string' || !/^[A-Za-z0-9_-]{1,256}$/.test(uid)) throw Error('Invalid datasource');
+  const connection = await connect(config);
+  if (!connection) throw Error('Unavailable');
+  const {base, token, addresses, signal} = connection;
+  const path = `api/datasources/proxy/uid/${uid}/api/v1/label/__name__/values`;
+  const result = await getJSON(new URL(path,base),token,addresses,signal);
+  if (result?.status !== 'success' || !Array.isArray(result.data)) throw Error('Unavailable');
+  const names = new Set();
+  for (const name of result.data) {
+    if (typeof name === 'string' && /^[a-zA-Z_:][a-zA-Z0-9_:]{0,255}$/.test(name) &&
+        (!token || !name.includes(token))) names.add(name);
+  }
+  return [...names].sort();
 }
 
 /** Discover Prometheus datasources without returning server errors or credentials. */

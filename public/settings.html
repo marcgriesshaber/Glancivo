@@ -126,15 +126,20 @@
 <div id="grafana-metrics" hidden role="group" aria-label="Grafana metrics"></div>
 <dialog id="metric-dialog" aria-labelledby="metric-title">
   <p class="eyebrow"><span class="source-logo source-grafana" aria-hidden="true"></span> Grafana · Prometheus</p><h2 id="metric-title">Configure metric</h2>
-  <p>Build a single value for your display. Preview runs the query using your saved Grafana connection.</p>
   <form id="metric-form" autocomplete="off">
-    <label for="metric-name">Display name<input id="metric-name" maxlength="20" pattern="[ -~]{1,20}" placeholder="Metric name" required title="Use 1–20 printable ASCII characters"></label>
-    <label for="metric-unit">Unit (optional)<input id="metric-unit" maxlength="10" placeholder="%, ms, req/s"></label>
-    <label for="metric-datasource">Datasource<select id="metric-datasource"></select></label>
-    <label for="metric-uid">Datasource UID<input id="metric-uid" required placeholder="Or enter a UID manually"></label>
-    <label for="metric-preset">Query preset<select id="metric-preset"><option value="">Custom PromQL</option></select></label>
-    <label for="metric-query">PromQL query<textarea id="metric-query" required rows="4" maxlength="8192" spellcheck="false" placeholder="sum(up)"></textarea></label>
-    <div class="metric-result"><small>Live value</small><output id="metric-value">—</output></div>
+    <label for="metric-datasource">1. Choose your data source<select id="metric-datasource"></select></label>
+    <div class="metric-discovery"><span class="metric-step">2. Pick what to show</span><div id="metric-suggestions" aria-label="Suggested metrics"></div></div>
+    <label for="metric-search">Search your metrics<input id="metric-search" type="search" placeholder="Find a metric…"></label>
+    <label for="metric-choice">Available metrics<select id="metric-choice"><option value="">Choose a metric</option></select></label>
+    <label for="metric-aggregation">Combine values<select id="metric-aggregation"><option value="avg">Average</option><option value="max">Maximum</option><option value="min">Minimum</option><option value="sum">Total</option><option value="count">Count</option></select></label>
+    <details id="metric-advanced"><summary>Advanced · custom query and display label</summary>
+      <label for="metric-name">Display name<input id="metric-name" maxlength="20" pattern="[ -~]{1,20}" placeholder="Metric name" title="Use 1–20 printable ASCII characters"></label>
+      <label for="metric-unit">Unit<input id="metric-unit" maxlength="10" placeholder="%, ms, req/s"></label>
+      <label for="metric-uid">Datasource UID<input id="metric-uid" placeholder="Enter a UID manually"></label>
+      <label for="metric-preset">Common query<select id="metric-preset"><option value="">Custom PromQL</option></select></label>
+      <label for="metric-query">PromQL query<textarea id="metric-query" rows="4" maxlength="8192" spellcheck="false" placeholder="sum(up)"></textarea></label>
+    </details>
+    <div class="metric-result"><small id="metric-caption">Live preview</small><div><output id="metric-value">—</output> <span id="metric-suffix"></span></div></div>
     <p id="metric-feedback" role="status" aria-live="polite"></p>
     <div class="metric-actions"><button id="metric-clear" type="button">Clear</button><button id="metric-back" type="button">Close</button><button id="metric-preview" type="button">Preview</button><button id="metric-save" type="submit">Save metric</button></div>
   </form>

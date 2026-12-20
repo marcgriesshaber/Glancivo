@@ -1,7 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import {readGrafana, listGrafana} from '../src/grafana.mjs';
+import {readGrafana, listGrafana, listGrafanaMetrics} from '../src/grafana.mjs';
+import {createSources} from '../src/sources.mjs';
+import {mkdtempSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
 
 async function fixture(t, handler) {
   const server = http.createServer(handler);
@@ -172,4 +176,26 @@ test('discovery rejects redirects, oversized bodies and invalid JSON', async t =
     else res.end('{');
   });
   for (mode of ['redirect','size','json']) assert.deepEqual(await listGrafana({url}), []);
+});
+test('guided setup: metrics-only access, catalog, preview and save without alert access',async t=>{
+  const stateDirectory=mkdtempSync(join(tmpdir(),'meter-catalog-'));
+  t.after(()=>rmSync(stateDirectory,{recursive:true,force:true}));
+  const requests=[];
+  const url=await fixture(t,(req,res)=>{
+    assert.equal(req.method,'GET');assert.equal(req.headers.authorization,'Bearer private');
+    requests.push(req.url);
+    if(req.url.includes('alertmanager')) {res.writeHead(403);return res.end();}
+    if(req.url.endsWith('/api/datasources'))return json(res,[{type:'prometheus',uid:'p',name:'Lab'}]);
+    if(req.url.endsWith('/label/__name__/values'))return json(res,{status:'success',data:['up','invalid name','up','<html>','private','cpu_total',null]});
+    return json(res,metric('2'));
+  });
+  const s=createSources({stateDirectory}), id='grafana', key='Q';
+  assert.ok(await s.change({id,config:{url,token:'private'}}));
+  const m={uid:'p',query:'sum(up)',name:'Available targets',unit:'nodes'};
+  assert.deepEqual(await s.metric({id,action:'catalog',metric:{uid:'p'}}),{metrics:['cpu_total','up']});
+  assert.equal(requests.at(-1),'/grafana/subpath/api/datasources/proxy/uid/p/api/v1/label/__name__/values');
+  for(const uid of ['../foo','a/b','a?x','',null])await assert.rejects(listGrafanaMetrics({url},uid));
+  for(const action of ['preview','save'])assert.deepEqual(await s.metric({id,action,metric:m,key}),{value:'2'});
+  assert.deepEqual(s.metrics(),{Q:m});assert.equal(requests.filter(p=>p.includes('alertmanager')).length,1);
+  await s.change({id,disconnect:true});await assert.rejects(s.metric({id,action:'catalog',metric:m}));
 });
