@@ -14,6 +14,47 @@ function execute(file,args,options) {
   return new Promise((resolve,reject) => execFile(file,args,options,(err,stdout) => err ? reject(Error('Cloud authentication failed')) : resolve(stdout)));
 }
 
+// A complete daily forecast includes actual rows: its sum is already the month total.
+function forecastTotal(result, now, unit) {
+  const p=result?.properties;
+  if (!p || (p.nextLink!==undefined && p.nextLink!==null && p.nextLink!=='') || !Array.isArray(p.columns) || !Array.isArray(p.rows)) fail();
+  const types={PreTaxCost:'Number',UsageDate:'Number',CostStatus:'String',Currency:'String'};
+  const names=p.columns.map(c=>c?.name);
+  if(names.length!==4 || new Set(names).size!==4 || p.columns.some(c=>!Object.hasOwn(types,c?.name) || types[c?.name]!==c?.type))fail();
+  const days=new Date(Date.UTC(now.getUTCFullYear(),now.getUTCMonth()+1,0)).getUTCDate();
+  const seen=new Set(); let total=0, hasForecast=false;
+  for(const row of p.rows) {
+    if(!Array.isArray(row) || row.length!==4)fail();
+    const [cost,day,status,cur]=['PreTaxCost','UsageDate','CostStatus','Currency'].map(k=>row[names.indexOf(k)]);
+    if(!Number.isInteger(day) || !['Actual','Forecast'].includes(status) || currency(cur)!==unit)fail();
+    const d=new Date(Date.UTC(Math.floor(day/10000),Math.floor(day/100)%100-1,day%100));
+    if(d.getUTCFullYear()!==now.getUTCFullYear() || d.getUTCMonth()!==now.getUTCMonth() || Number(date(d).replaceAll('-',''))!==day || seen.has(day))fail();
+    if(status==='Actual' && d>now || status==='Forecast' && d<new Date(Date.UTC(now.getUTCFullYear(),now.getUTCMonth(),now.getUTCDate())))fail();
+    seen.add(day); hasForecast ||= status==='Forecast'; total=money(total+money(cost));
+  }
+  if(seen.size!==days || !hasForecast)fail();
+  return total;
+}
+const bar = percent => '9'.repeat(Math.max(0,Math.min(20,Math.floor(percent/5)))).padEnd(20,'0');
+function azureWidget(amount, unit, budget, forecast, now) {
+  const elapsed=(+now-Date.UTC(now.getUTCFullYear(),now.getUTCMonth(),1))/(Date.UTC(now.getUTCFullYear(),now.getUTCMonth()+1,1)-Date.UTC(now.getUTCFullYear(),now.getUTCMonth(),1))*100;
+  const available=forecast!==undefined && `Forecast ${forecast.toFixed(2)} ${unit}`.length<=28;
+  const note=available?`Forecast ${forecast.toFixed(2)} ${unit}`:'Forecast unavailable';
+  const percent=budget?amount/+budget*100:available && forecast>0?amount/forecast*100:elapsed;
+  const basis=budget ? `Budget ${Number(budget).toFixed(2)} ${unit}` :
+    available && forecast>0 ? 'of forecast' : 'of month elapsed';
+  const ratio=`${percent.toFixed(1)}%`;
+  const detail=budget ? `${basis}   ${ratio}` : `${ratio} ${basis}`;
+  return {value:amount.toFixed(2),label:unit,detail:detail.length<=28?detail:basis,note,chart:bar(percent)};
+}
+
+function checked(widget) {
+  for (const [field,limit] of Object.entries({value:12,label:26,detail:28,note:28,chart:84})) {
+    if(widget[field].length>limit || !/^[\x20-\x7e]*$/.test(widget[field]))fail();
+  }
+  return widget;
+}
+
 // Dependency injection is for synthetic tests; normal callers use readCloud.
 export function createCloudReader({request=globalThis.fetch, run=execute, env=process.env, platform=process.platform, clock=()=>new Date(), timeout=20000}={}) {
   return async function readCloud(id, config={}) {
@@ -26,7 +67,7 @@ export function createCloudReader({request=globalThis.fetch, run=execute, env=pr
       throw Error('Invalid cloud configuration');
     }
     const controller=new AbortController();
-    let timer;
+    let timer, actualWidget;
     const deadline=new Promise((_,reject)=>{timer=setTimeout(()=>{controller.abort();reject(Error('Cloud request timed out'));},timeout);});
     const work=async()=>{
       const now=new Date(clock());
@@ -39,7 +80,7 @@ export function createCloudReader({request=globalThis.fetch, run=execute, env=pr
         catch(e){await reader.cancel().catch(()=>{});throw e;}
         return JSON.parse(Buffer.concat(chunks).toString('utf8'));
       };
-      let amount, unit, estimated=false;
+      let amount, unit, estimated=false, forecast;
       if(id==='azure') {
         const args=['account','get-access-token','--resource','https://management.azure.com/','--output','json'];
         if(config.subscription)args.push('--subscription',config.subscription);
@@ -55,6 +96,20 @@ export function createCloudReader({request=globalThis.fetch, run=execute, env=pr
         const names=p.columns.map(c=>c.name), row=p.rows[0];
         if(names.length!==2 || p.columns.some(c=>c.type!==(c.name==='PreTaxCost'?'Number':'String')) || new Set(names).size!==names.length || !Array.isArray(row) || row.length!==names.length || !names.includes('PreTaxCost') || !names.includes('Currency'))fail();
         amount=money(row[names.indexOf('PreTaxCost')]); unit=currency(row[names.indexOf('Currency')]);
+        actualWidget=checked(azureWidget(amount,unit,config.budget,undefined,now));
+        let forecastTimer;
+        try {
+          const from=new Date(Date.UTC(now.getUTCFullYear(),now.getUTCMonth(),1)).toISOString();
+          const to=new Date(Date.UTC(now.getUTCFullYear(),now.getUTCMonth()+1,1)-1000).toISOString();
+          const forecastBody=JSON.stringify({type:'ActualCost',timeframe:'Custom',timePeriod:{from,to},includeActualCost:true,includeFreshPartialCost:false,dataset:{granularity:'Daily',aggregation:{totalCost:{name:'PreTaxCost',function:'Sum'}}}});
+          const result=await Promise.race([
+            post(`https://management.azure.com/subscriptions/${auth.subscription}/providers/Microsoft.CostManagement/forecast?api-version=2025-03-01`,forecastBody,{'Content-Type':'application/json',Authorization:`Bearer ${auth.accessToken}`}),
+            new Promise((_,reject)=>{forecastTimer=setTimeout(()=>reject(Error('Forecast unavailable')),Math.min(5000,timeout/2));})
+          ]);
+          forecast=forecastTotal(result,now,unit);
+        } catch { return actualWidget; }
+        finally {clearTimeout(forecastTimer);}
+        return checked(azureWidget(amount,unit,config.budget,forecast,now));
       } else {
         let auth;
         const hasEnv=['AWS_ACCESS_KEY_ID','AWS_SECRET_ACCESS_KEY','AWS_SESSION_TOKEN'].some(k=>env[k]!==undefined);
@@ -87,13 +142,15 @@ export function createCloudReader({request=globalThis.fetch, run=execute, env=pr
         const percent=amount/+config.budget*100;
         widget.detail=`Budget ${Number(config.budget).toFixed(2)} ${unit}`;
         widget.note=`${percent.toFixed(1)}% used${estimated?' (estimated)':''}`;
-        widget.chart=percent<0?'':'9'.repeat(Math.min(20,Math.floor(percent/5))).padEnd(20,'0');
+        widget.chart=percent<0?'':bar(percent);
       }
-      if(Object.entries({value:12,label:26,detail:28,note:28,chart:84}).some(([k,n])=>widget[k].length>n || !/^[\x20-\x7e]*$/.test(widget[k])))fail();
-      return widget;
+      return checked(widget);
     };
     try {return await Promise.race([work(),deadline]);}
-    catch(e){throw Error(e.message==='Cloud request timed out'?'Cloud request timed out':'Cloud data unavailable');}
+    catch(e){
+      if(actualWidget && e.message==='Cloud request timed out')return actualWidget;
+      throw Error(e.message==='Cloud request timed out'?'Cloud request timed out':'Cloud data unavailable');
+    }
     finally {clearTimeout(timer);controller.abort();}
   };
 }

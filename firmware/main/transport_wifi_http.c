@@ -12,6 +12,9 @@
 #include "meter_github.h"
 #include "meter_private_header.h"
 #include "meter_widgets.h"
+#if CONFIG_METER_PHONE_SETTINGS
+#include "meter_phone_server.h"
+#endif
 #include "esp_check.h"
 #include "esp_event.h"
 #include "esp_heap_caps.h"
@@ -220,6 +223,12 @@ static void report_settings(esp_http_client_handle_t client, const char *nonce)
                 if (settings_mac("report", nonce, report, proof)) {
                     esp_http_client_set_header(client, "X-Meter-Settings-V9-Proof", proof);
                 }
+#if CONFIG_METER_PHONE_SETTINGS
+                report[end + 1] = '9';
+                if (settings_mac("report", nonce, report, proof)) {
+                    esp_http_client_set_header(client, "X-Meter-Settings-V10-Proof", proof);
+                }
+#endif
             }
         }
         report[v5_end] = 0;
@@ -284,7 +293,14 @@ static void receive_settings(http_buffer_t *buffer, const char *nonce)
             settings_mac("widgets", nonce, buffer->widgets, proof) && constant_time_equal(buffer->widgets_proof, proof, 64);
         if (meter_github_parse(buffer->github, &sequence, &view) && esp_lv_adapter_lock(100) == ESP_OK) {
             meter_github_receive(sequence, &view);
-            if (widgets_ok) meter_widgets_receive(buffer->widgets);
+            char *widgets = buffer->widgets;
+#if CONFIG_METER_PHONE_SETTINGS
+            char *separator = widgets_ok && *widgets == '@' ? strchr(widgets, ':') : NULL;
+            if (separator) *separator = 0;
+            meter_phone_sources_receive(separator ? widgets + 1 : NULL);
+            if (separator) widgets = separator + 1;
+#endif
+            if (widgets_ok) meter_widgets_receive(widgets);
             esp_lv_adapter_unlock();
         }
     }

@@ -43,7 +43,7 @@ On the companion computer, open **Device settings → Account**. Choose the quot
 | [AI Agents (Hermes)](docs/AGENTS.md) | Active agents, requests for input, completed tasks and tool calls |
 | [Grafana](docs/GRAFANA.md) | Firing alerts and up to four Prometheus metrics, including on self-hosted Grafana |
 | [Trello](docs/TRELLO.md) | Cards due today and the next deadline in local time |
-| [Azure and AWS](docs/CLOUD-COSTS.md) | Monthly costs and optional budgets. AWS may charge for Cost Explorer requests. |
+| [Azure and AWS](docs/CLOUD-COSTS.md) | Monthly costs, optional budgets and Azure’s month-end forecast when available. AWS may charge for Cost Explorer requests. |
 
 ## Choose what appears on your display
 

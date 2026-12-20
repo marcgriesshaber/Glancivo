@@ -44,6 +44,42 @@ static bool worker, wanted, reopen, pin_login;
 static char address[16];
 static const char *notice = "Open phone settings to start.";
 static int64_t seconds(void) { return esp_timer_get_time() / 1000000; }
+/* Availability is independent of which pages the companion rendered. Expire
+ * it after missed polls so an unreachable companion cannot authorize additions. */
+#define SOURCE_KEYS "EIJLGQXYZUVNO"
+static char source_keys[sizeof(SOURCE_KEYS)];
+static int64_t source_deadline;
+void meter_phone_sources_receive(const char *keys)
+{
+    bool valid = keys && strlen(keys) < sizeof(source_keys);
+    if (valid) for (const char *p = keys; *p; ++p)
+        if (!strchr(SOURCE_KEYS, *p) || strchr(p + 1, *p)) valid = false;
+    portENTER_CRITICAL(&lock);
+    snprintf(source_keys, sizeof(source_keys), "%s", valid ? keys : "");
+    source_deadline = valid ? seconds() + 120 : 0;
+    portEXIT_CRITICAL(&lock);
+}
+static void sources_snapshot(char out[METER_ORDER_SIZE])
+{
+    portENTER_CRITICAL(&lock);
+    snprintf(out, METER_ORDER_SIZE, "%s", seconds() < source_deadline ? source_keys : "");
+    portEXIT_CRITICAL(&lock);
+}
+static bool layout_action(const char *action, const char *current, const char *keys,
+                          const meter_github_t *gh)
+{
+    if (strncmp(action, "pages-", 6)) return true;
+    const char *next = action + 6;
+    if (!meter_order_valid(next) || !meter_order_valid(current)) return false;
+    bool github = !strcmp(gh->state, "connected") || !strcmp(gh->state, "cached");
+    for (const char *p = next; *p; ++p) {
+        if (strchr(current, *p) || strchr("rb", *p)) continue;
+        if (strchr("pvi" METER_GITHUB_EXTRA, *p)) {
+            if (!github) return false;
+        } else if (strchr(SOURCE_KEYS, *p) && !strchr(keys, *p)) return false;
+    }
+    return true;
+}
 static void expire_locked(int64_t now)
 {
     if (access_state.phase != PHONE_CLOSED && now >= access_state.deadline) {
@@ -273,12 +309,15 @@ static esp_err_t settings(httpd_req_t *r, const uint8_t session[32])
                          automation[an] == 0 && strlen(automation) == (size_t)an && automation_parse(automation, av);
     meter_github_t gh = {0};
     int n = -1;
+    char keys[METER_ORDER_SIZE];
+    sources_snapshot(keys);
     if (r->method == HTTP_POST) {
         char query[96], id[12], action[64];
         ok = httpd_req_get_url_query_str(r, query, sizeof(query)) == ESP_OK &&
              httpd_query_key_value(query, "id", id, sizeof(id)) == ESP_OK && !strcmp(id, "local") &&
              httpd_query_key_value(query, "action", action, sizeof(action)) == ESP_OK &&
-             automation_action(action, automation_ok) && meter_ui_remote_action(action);
+             automation_action(action, automation_ok) && layout_action(action, meter_ui_page_layout(), keys, meter_github_view()) &&
+             meter_ui_remote_action(action);
     } else {
         n = meter_ui_remote_state(report, sizeof(report), "-", true);
         gh = *meter_github_view();
@@ -330,6 +369,21 @@ static esp_err_t settings(httpd_req_t *r, const uint8_t session[32])
         cJSON_Delete(root);
         cJSON_Delete(d);
         return ESP_ERR_NO_MEM;
+    }
+    cJSON *sources = cJSON_AddObjectToObject(root, "sources");
+    cJSON *metrics = cJSON_AddObjectToObject(root, "grafanaMetrics");
+    if (!sources || !metrics) { cJSON_Delete(root); cJSON_Delete(d); return ESP_ERR_NO_MEM; }
+    const char *ids[] = {"agents", "grafana", "trello", "azure", "aws"};
+    const char *groups[] = {"EIJL", "GQXYZ", "UV", "N", "O"};
+    for (unsigned i = 0; i < 5; ++i)
+        cJSON_AddStringToObject(sources, ids[i], strpbrk(keys, groups[i]) ? "connected" : "off");
+    for (unsigned i = 0; i < 4; ++i) {
+        char key[2] = {"QXYZ"[i], 0}, label[16];
+        if (!strchr(keys, key[0])) continue;
+        cJSON *metric = cJSON_AddObjectToObject(metrics, key);
+        if (!metric) { cJSON_Delete(root); cJSON_Delete(d); return ESP_ERR_NO_MEM; }
+        snprintf(label, sizeof(label), "Metric %u", i + 1);
+        cJSON_AddStringToObject(metric, "name", label);
     }
     cJSON_AddItemToArray(devices, d);
     cJSON_AddStringToObject(d, "id", "local");

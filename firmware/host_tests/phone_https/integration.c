@@ -74,6 +74,7 @@ int meter_ui_automation_state(char *d, size_t n)
 {
     return snprintf(d, n, "%s", automation_report);
 }
+const char *meter_ui_page_layout(void) { return legacy_report ? "" : layout; }
 int meter_ui_remote_state(char *d, size_t n, const char *a, bool ok)
 {
     (void)a;
@@ -90,12 +91,10 @@ bool meter_ui_remote_action(const char *a)
         snprintf(last_automation_action, sizeof(last_automation_action), "%s", a);
         return true;
     }
-    if (!legacy_report && (!strcmp(a, "pages-rb") || !strcmp(a, "pages-br") ||
-                           !strcmp(a, "pages-r") || !strcmp(a, "pages-b"))) {
-        layout = a + 6;
-        /* Copy out of the request's temporary query buffer. */
-        layout = !strcmp(layout, "rb") ? "rb" : !strcmp(layout, "br") ? "br" :
-                 !strcmp(layout, "r") ? "r" : "b";
+    if (!legacy_report && !strncmp(a, "pages-", 6) && meter_order_valid(a + 6)) {
+        static char saved_layout[METER_ORDER_SIZE];
+        snprintf(saved_layout, sizeof(saved_layout), "%s", a + 6);
+        layout = saved_layout;
         return true;
     }
     if (strcmp(a, "brightness-55"))
@@ -358,6 +357,56 @@ int main(int argc, char **argv)
     display_busy = false;
     list = request("/api/display-settings", HTTP_GET, session, NULL, NULL);
     CHECK(strstr(list.response, "\"automation\":{\"enabled\":true,\"start\":1320,\"end\":420,\"cap\":20,\"zone\":0,\"seconds\":15,\"clock\":true,\"active\":false,\"minutes\":0,\"offlineCap\":10}"));
+    CHECK(strstr(list.response, "\"sources\":{\"agents\":\"off\""));
+    CHECK(strstr(list.response, "\"grafanaMetrics\":{}"));
+    meter_phone_sources_receive("EQXZUVNO");
+    char available[METER_ORDER_SIZE];
+    sources_snapshot(available);
+    CHECK(!strcmp(available, "EQXZUVNO"));
+    httpd_req_t catalog = request("/api/display-settings", HTTP_GET, session, NULL, NULL);
+    CHECK(strstr(catalog.response, "\"grafana\":\"connected\""));
+    CHECK(strstr(catalog.response, "\"Q\":{\"name\":\"Metric 1\"}"));
+    CHECK(strstr(catalog.response, "\"X\":{\"name\":\"Metric 2\"}"));
+    CHECK(!strstr(catalog.response, "query"));
+    CHECK(!strstr(catalog.response, "uid"));
+    meter_github_t off = {0};
+    const char *report = "rbQ";
+    CHECK(layout_action("pages-bQr", report, "", &off));
+    CHECK(layout_action("pages-r", report, "", &off));
+    CHECK(layout_action("pages-rzF", report, "", &off));
+    CHECK(!layout_action("pages-rQX", report, "", &off));
+    CHECK(layout_action("pages-rQX", report, available, &off));
+    CHECK(!layout_action("pages-rY", report, available, &off));
+    CHECK(!layout_action("pages-rE", "legacy", available, &off));
+    CHECK(!layout_action("pages-rp", report, available, &off));
+    snprintf(off.state, sizeof(off.state), "connected");
+    CHECK(layout_action("pages-rp", report, available, &off));
+    const char *bad_keys[] = {NULL, "QQ", "rQ", "Q?", "Q X"};
+    for (unsigned i = 0; i < sizeof(bad_keys)/sizeof(*bad_keys); ++i) {
+        meter_phone_sources_receive(bad_keys[i]);
+        sources_snapshot(available);
+        CHECK(!*available);
+    }
+    meter_phone_sources_receive("Q");
+    source_deadline = seconds();
+    sources_snapshot(available);
+    CHECK(!*available);
+    int before_sources = actions;
+    httpd_req_t source_blocked = request("/api/display-settings?id=local&action=pages-rQ", HTTP_POST, session, NULL, NULL);
+    CHECK(!strcmp(source_blocked.status, "409 Conflict"));
+    CHECK(actions == before_sources);
+    meter_phone_sources_receive("Q");
+    httpd_req_t added = request("/api/display-settings?id=local&action=pages-rbQ", HTTP_POST, session, NULL, NULL);
+    CHECK(!strcmp(added.response, "{}"));
+    meter_phone_sources_receive("");
+    added = request("/api/display-settings?id=local&action=pages-Qbr", HTTP_POST, session, NULL, NULL);
+    CHECK(!strcmp(added.response, "{}"));
+    added = request("/api/display-settings?id=local&action=pages-rb", HTTP_POST, session, NULL, NULL);
+    CHECK(!strcmp(added.response, "{}"));
+    added = request("/api/display-settings?id=local&action=pages-rbQ", HTTP_POST, session, NULL, NULL);
+    CHECK(!strcmp(added.status, "409 Conflict"));
+    actions = before_sources;
+    meter_phone_sources_receive(NULL);
     CHECK(strstr(list.response, "\"brightness\":65"));
     CHECK(strstr(list.response, "\"id\":\"local\""));
     CHECK(!strstr(list.response, grant));

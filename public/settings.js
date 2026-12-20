@@ -152,9 +152,10 @@ function makeTile(key, index, pages, ready) {
     card.append(grip, arrows);
   }
   const toggle = icon('button','tile-toggle',hidden ? 'plus' : 'bin',`${hidden ? 'Add' : 'Remove'} ${name}`);
-  toggle.disabled = !ready || (!hidden && /[rb]/.test(key) && [...pages].filter(k => /[rb]/.test(k)).length === 1);
-  if (toggle.disabled && ready) toggle.title = 'Keep at least one Harness usage widget visible';
+  toggle.disabled = (hidden && provider && sourceStates?.[provider[0]] !== 'connected') || !ready || (!hidden && /[rb]/.test(key) && [...pages].filter(k => /[rb]/.test(k)).length === 1);
+  if (toggle.disabled && ready) toggle.title = hidden && provider ? `Connect ${provider[1]} under Account first` : 'Keep at least one Harness usage widget visible';
   toggle.onclick = async () => {
+    if (hidden && provider && sourceStates?.[provider[0]] !== 'connected') return;
     if (hidden && githubKeys.includes(key) && !connected(current())) return requestWidget(key);
     await sendAction('pages-' + (hidden ? pages + key : pages.replace(key,'')));
     if (document.activeElement === document.body) addWidget.focus({preventScroll:true});
@@ -225,7 +226,7 @@ function renderWidgets(d, ready) {
     previewPage(0);
   }
   if (previewLayout) previewPage(0);
-  const signature = JSON.stringify([d?.id,d?.widgets,pages,!!ready,github(d)?.state,grafanaMetrics,sourceStates?.grafana]);
+  const signature = JSON.stringify([d?.id,d?.widgets,pages,!!ready,github(d)?.state,grafanaMetrics,sourceStates]);
   if (signature !== tileSignature) {
     tileSignature = signature; cancelDrag();
     order.replaceChildren(...(pages ? [...pages,'s'].map((key,i) => makeTile(key,i,pages,ready)) : []));
@@ -255,7 +256,37 @@ function renderWidgets(d, ready) {
       container.append(heading);
       if (label === 'Clockodo') heading.classList.add('clockodo-label');
       const list = node('ul','library-tiles'); list.setAttribute('aria-label',`${label} widgets`);
-      list.append(...hidden.filter(key => keys.includes(key)).map(key => makeTile(key,-1,pages,ready)));
+      list.append(...hidden.filter(key => keys.includes(key) && !metricKeys.includes(key)).map(key => makeTile(key,-1,pages,ready)));
+      if (label === 'Grafana') {
+        const slots = [...metricKeys].filter(key => widgetKeys(d).includes(key) && !pages.includes(key));
+        if (slots.length) {
+          const tile = node('li','widget-tile metric-add'); tile.dataset.key='metric';
+          tile.append(node('strong','tile-title','Grafana Metric'));
+          const saved = slots.filter(key => grafanaMetrics[key]);
+          const choice = node('select',''); choice.setAttribute('aria-label','Saved Grafana metric');
+          for (const key of saved) choice.add(new Option(widgetName(key),key));
+          choice.hidden = !saved.length; tile.append(choice);
+          const add = node('button','','Add Grafana Metric'); add.type='button';
+          add.disabled = !ready || sourceStates?.grafana !== 'connected' || (phone && !saved.length);
+          add.onclick = () => {
+            if (sourceStates?.grafana !== 'connected') return;
+            if (choice.value) void sendAction('pages-'+pages+choice.value);
+            else { metricAddTarget=d.id; void openMetric(slots.find(key=>!grafanaMetrics[key])); }
+          };
+          tile.append(add);
+          const free = slots.find(key=>!grafanaMetrics[key]);
+          if (!phone && saved.length && free) {
+            const configure=node('button','','Configure new metric'); configure.type='button'; configure.disabled=!ready || sourceStates?.grafana !== 'connected';
+            configure.onclick=()=>{ metricAddTarget=d.id; void openMetric(free); }; tile.append(configure);
+          }
+          if (phone && !saved.length) tile.append(node('small','','Save a metric on your paired computer first.'));
+          list.append(tile);
+        }
+      }
+      if (provider && sourceStates?.[provider[0]] !== 'connected') {
+        const help=node('p','source-connect-help',phone ? `Connect ${label} on your paired computer, then return here to add widgets.` : `Connect ${label} under Account before adding widgets.`);
+        const link=node('a','','Open Account'); link.href='#account'; help.append(' ',link); container.append(help);
+      }
       container.append(list);
       if (!list.children.length) container.append(node('p','library-empty','All widgets added'));
 
@@ -598,8 +629,9 @@ el('clockodo-off').onclick = () => changeClockodo(true);
 
 // Metric configuration contains no connection credentials and stays in memory only.
 const metricKeys = 'QXYZ';
+let metricAddTarget = '';
 let grafanaMetrics = {}, metricKey = '', metricBusy = false, metricSession = 0;
-const widgetName = key => metricKeys.includes(key) ? (grafanaMetrics[key]?.name || `Metric ${metricKeys.indexOf(key)+1}`) : tileNames[key];
+const widgetName = key => metricKeys.includes(key) ? (grafanaMetrics[key]?.name || grafanaMetrics[key]?.label || `Metric ${metricKeys.indexOf(key)+1}`) : tileNames[key];
 const metricDialog = el('metric-dialog'), metricForm = el('metric-form');
 const metricPresets = {
   up:['Available targets','sum(up)','nodes'],
@@ -624,7 +656,7 @@ for (const key of metricKeys) {
   button.onclick = () => openMetric(key); card.append(sourceLogo('grafana'),copy,button); el('grafana-metrics').append(card);
 }
 for (const [key,[label]] of Object.entries(metricPresets)) el('metric-preset').add(new Option(label,key));
-function closeMetric() { if (metricBusy) return; metricSession++; metricDialog.close(); metricForm.reset(); metricKey=''; }
+function closeMetric() { if (metricBusy) return; metricSession++; metricDialog.close(); metricForm.reset(); metricKey=''; metricAddTarget=''; }
 el('metric-back').onclick = closeMetric;
 metricDialog.oncancel = e => { e.preventDefault(); closeMetric(); };
 async function metricRequest(action, key, metric) {
@@ -637,7 +669,7 @@ async function metricRequest(action, key, metric) {
   return action === 'clear' ? {} : response.json();
 }
 async function openMetric(key) {
-  if (phone || metricBusy || sourceStates?.grafana !== 'connected') return;
+  if (phone || !metricKeys.includes(key) || metricBusy || sourceStates?.grafana !== 'connected') return;
   metricKey=key; const session=++metricSession, saved=grafanaMetrics[key];
   metricForm.reset(); el('metric-advanced').open=false; catalogSequence++; metricCatalog=[]; renderCatalog();
   el('metric-choice').value='';
@@ -833,6 +865,11 @@ async function changeMetric(action) {
     else { el('metric-value').textContent=result.value; describeMetric(); if (action==='save') grafanaMetrics[key]=metric; }
     el('metric-feedback').textContent=action==='save' ? 'Metric saved.' : action==='clear' ? 'Metric cleared.' : 'Live query result';
     tileSignature=null; render();
+    if (action==='save' && metricAddTarget && current()?.id===metricAddTarget && sourceStates?.grafana==='connected' && widgetKeys(current()).includes(key)) {
+      const pages=layouts.get(metricAddTarget)?.desired ?? current().pages;
+      if (!pages.includes(key)) await sendAction('pages-'+pages+key);
+      metricAddTarget='';
+    }
   } catch { el('metric-feedback').textContent='Could not '+action+' metric. Check Grafana access and query, then retry.'; }
   finally {
     metricBusy=false; controls.forEach(n=>n.disabled=false); el('metric-back').disabled=false;
@@ -850,7 +887,7 @@ const sourceDefinitions = {
   agents:{name:'AI Agents',help:'Read Hermes exporter or agent status endpoints. Enter one URL per line. An access token is optional.',fields:[['url','Endpoint URLs','textarea',true],['token','Access token (optional)','password']]},
   grafana:{name:'Grafana',help:'Connect your Grafana, then choose a metric to show on your display. Your optional access token stays on this computer.',fields:[['url','Grafana URL','url',true],['token','Access token (optional)','password'],['uid','Prometheus datasource UID (optional)','text'],['query','Prometheus query (optional)','textarea'],['unit','Unit (optional)','text']]},
   trello:{name:'Trello',help:'Read due dates from private iCalendar links, one per line. Treat these links like passwords.',fields:[['feed','Private iCalendar links','textarea',true]]},
-  azure:{name:'Azure',help:'Uses the existing Azure CLI login on this computer (az login). Leave subscription blank to use the current subscription.',fields:[['subscription','Subscription GUID (optional)','text'],['budget','Monthly budget (optional)','text']]},
+  azure:{name:'Azure',help:'Uses your Azure CLI login (az login). Leave subscription blank for the current subscription. The bar compares costs with your budget or, without one, the Azure forecast. If neither is available it shows elapsed time this month.',fields:[['subscription','Subscription GUID (optional)','text'],['budget','Monthly budget (optional)','text']]},
   aws:{name:'AWS',help:'Uses an existing AWS profile via aws configure export-credentials, or the companion’s environment. Leave profile blank to use the default.',fields:[['profile','AWS profile (optional)','text'],['budget','Monthly budget (optional)','text']]}
 };
 function sourceLogo(id) {
@@ -1040,7 +1077,7 @@ async function refresh() {
     panels = data.devices;
     clockState = data.clockodo;
     sourceStates = data.sources && typeof data.sources === 'object' ? data.sources : null;
-    grafanaMetrics = !phone && data.grafanaMetrics && typeof data.grafanaMetrics === 'object' ? data.grafanaMetrics : {};
+    grafanaMetrics = data.grafanaMetrics && typeof data.grafanaMetrics === 'object' ? data.grafanaMetrics : {};
     companionGithub = !phone && data.github;
     renderCompanion(data.companion);
     reconcileLayouts();

@@ -32,7 +32,7 @@ def run(browser, phone=False, no_display=False, legacy=False, v8=False):
         configurations['grafana'] = {**configs['grafana'], 'uid': '', 'query': '', 'unit': ''}
     page = browser.new_page(viewport={'width': 390 if phone else 1280, 'height': 844 if phone else 960})
     errors, posts = [], []
-    metrics = {}
+    metrics = {key: dict(name=f'Metric {i}') for i,key in enumerate('QXYZ',1)} if phone else {}
     fail_list = False
     fail = False
     page.on('pageerror', lambda e: errors.append(str(e)))
@@ -51,8 +51,7 @@ def run(browser, phone=False, no_display=False, legacy=False, v8=False):
                     'github': {'state': 'connected'}, 'clockodo': 'connected'}
             if not legacy:
                 data['sources'] = states
-                if not phone:
-                    data['grafanaMetrics'] = metrics
+                data['grafanaMetrics'] = metrics
             return r.fulfill(json=data)
         if u.path == '/api/sources':
             assert not phone and r.request.method == 'POST' and not u.query
@@ -191,6 +190,30 @@ def run(browser, phone=False, no_display=False, legacy=False, v8=False):
             expect(page.locator('#available-' + id)).to_be_hidden()
         expect(page.locator('#add-account')).to_be_hidden()
         shot('connected')
+        if not no_display:
+            page.click('a[href="#widgets"]')
+            page.click('#widget-add')
+            group = page.locator('.library-category').filter(has=page.locator('ul[aria-label="Grafana widgets"]'))
+            group.locator('summary').click()
+            expect(group.locator('.metric-add')).to_have_count(1)
+            group.get_by_role('button', name='Add Grafana Metric', exact=True).click()
+            expect(page.locator('#metric-query')).to_have_value('')
+            page.locator('.metric-option', has_text='Available targets').click()
+            fail = True
+            page.click('#metric-save')
+            expect(page.locator('#metric-feedback')).to_contain_text('Could not save')
+            assert device['pages'] == 'rb'
+            page.click('#metric-save')
+            expect(page.locator('#metric-feedback')).to_contain_text('Metric saved')
+            expect(page.locator('#widget-order [data-key="Q"]')).to_have_count(1)
+            expect(page.locator('#widgets-state')).to_contain_text('Layout saved')
+            assert device['pages'] == 'rbQ'
+            page.click('#metric-back')
+            page.get_by_role('button', name='Remove Available targets', exact=True).click()
+            expect(page.locator('#widgets-state')).to_contain_text('Layout saved')
+            metrics.clear()
+            page.reload()
+            page.click('a[href="#account"]')
         # The account editor works with no paired display, for all four instances.
         for index, key in enumerate('QXYZ', 1):
             page.locator(f'[data-metric="{key}"] button').click()
@@ -235,9 +258,12 @@ def run(browser, phone=False, no_display=False, legacy=False, v8=False):
                 expect(page.locator('#metric-feedback')).to_contain_text('Could not save')
                 expect(page.locator('#metric-name')).to_have_value('Available targets')
                 assert 'synthetic-response-must-not-appear' not in page.locator('body').inner_text()
+            if key != 'Q':
+                page.fill('#metric-query', f'sum(up) + {index}')
+                page.fill('#metric-unit', f'unit{index}')
             page.click('#metric-save')
             expect(page.locator('#metric-feedback')).to_have_text('Metric saved.')
-            assert metrics[key] == dict(uid='prometheus', name='Available targets' if key == 'Q' else f'Cluster {index}', query='sum(up)', unit='nodes')
+            assert metrics[key] == dict(uid='prometheus', name='Available targets' if key == 'Q' else f'Cluster {index}', query='sum(up)' if key == 'Q' else f'sum(up) + {index}', unit='nodes' if key == 'Q' else f'unit{index}')
             shot('metric-'+key)
             page.click('#metric-back')
         page.reload()
@@ -259,7 +285,7 @@ def run(browser, phone=False, no_display=False, legacy=False, v8=False):
         page.click('#metric-back')
         expect(page.locator('[data-metric="Z"] strong')).to_have_text('Metric 4')
         page.locator('[data-metric="Y"] button').click()
-        expect(page.locator('#metric-query')).to_have_value('sum(up)')
+        expect(page.locator('#metric-query')).to_have_value('sum(up) + 3')
         page.locator('#metric-advanced summary').click()
         page.fill('#metric-query', 'max(up) + 1')
         page.click('#metric-save')
@@ -289,6 +315,19 @@ def run(browser, phone=False, no_display=False, legacy=False, v8=False):
 
     if not legacy and not no_display:
         page.click('a[href="#widgets"]')
+        # Disconnection blocks new external adds, but never removal/reordering.
+        for provider in ids:
+            states[provider] = 'off'
+        page.reload()
+        page.click('#widget-add')
+        page.locator('.library-category').filter(has=page.locator('ul[aria-label="AI Agents widgets"]')).locator('summary').click()
+        expect(page.locator('#widget-hidden [data-key="E"] .tile-toggle')).to_be_disabled()
+        expect(page.locator('.source-connect-help a').first).to_have_attribute('href', '#account')
+        for provider in ids:
+            states[provider] = 'connected'
+        if not phone:
+            metrics['Z'] = dict(uid='prometheus', name='Cluster 4', query='max(up)', unit='targets')
+        page.reload()
         for label, keys in [('AI Agents', 'EIJL'), ('Grafana', 'GQXYZ' if v8 else 'GQ'), ('Trello', 'UV'),
                             ('Azure', 'N'), ('AWS', 'O')]:
             if page.is_hidden('#widget-hidden-wrap'):
@@ -298,7 +337,12 @@ def run(browser, phone=False, no_display=False, legacy=False, v8=False):
             if not group.evaluate('d=>d.open'):
                 group.locator('summary').click()
             for key in keys:
-                group.locator('[data-key="' + key + '"] .tile-toggle').click()
+                if key in 'QXYZ':
+                    expect(group.locator('.metric-add')).to_have_count(1)
+                    group.locator('select[aria-label="Saved Grafana metric"]').select_option(key)
+                    group.get_by_role('button', name='Add Grafana Metric', exact=True).click()
+                else:
+                    group.locator('[data-key="' + key + '"] .tile-toggle').click()
                 expect(page.locator('#widgets-state')).to_contain_text('Layout saved')
                 if key != keys[-1]:
                     page.click('#widget-add')
@@ -321,17 +365,36 @@ def run(browser, phone=False, no_display=False, legacy=False, v8=False):
                 expect(page.locator('#metric-title')).to_contain_text(metrics.get(key, {}).get('name', 'Metric 4'))
                 page.click('#metric-back')
                 preview = tile.locator('.tile-preview')
-                position = preview.evaluate('n=>getComputedStyle(n).backgroundPositionX')
-                assert abs(float(position.rstrip('%')) - 8*100/27) < .001
                 for theme, row in [('dark', 200/3), ('light', 100)]:
                     page.locator('body').evaluate('(n,t)=>n.dataset.theme=t', theme)
+                    col = 8 if key == 'Q' else 13 + 'XYZ'.index(key) + (3 if theme == 'light' else 0)
+                    position = preview.evaluate('n=>getComputedStyle(n).backgroundPositionX')
+                    assert abs(float(position.rstrip('%')) - col*100/27) < .001
                     actual = preview.evaluate('n=>getComputedStyle(n).backgroundPositionY')
-                    assert abs(float(actual.rstrip('%')) - row) < .001
+                    assert abs(float(actual.rstrip('%')) - (row if key == 'Q' else 200/3)) < .001
         else:
             assert page.locator('.metric-configure').count() == 0
         if not v8:
             assert page.locator('.widget-tile[data-key="X"],.widget-tile[data-key="Y"],.widget-tile[data-key="Z"]').count() == 0
         shot('lineup')
+        states['grafana'] = 'off'
+        page.get_by_role('button', name='Remove '+('Metric 1' if phone else 'Available targets'), exact=True).click()
+        expect(page.locator('#widgets-state')).to_contain_text('Layout saved')
+        page.click('#widget-add')
+        grafana = page.locator('.library-category').filter(has=page.locator('ul[aria-label="Grafana widgets"]'))
+        grafana.locator('summary').click()
+        grafana.locator('select').select_option('Q')
+        expect(grafana.get_by_role('button', name='Add Grafana Metric', exact=True)).to_be_disabled()
+        states['grafana'] = 'connected'
+        expect(grafana.locator('.metric-add button').first).to_be_enabled(timeout=10000)
+        # Polling can rebuild and close the library when connection status changes.
+        if page.is_hidden('#widget-hidden-wrap'):
+            page.click('#widget-add')
+        if not grafana.evaluate('n=>n.open'):
+            grafana.locator('summary').click()
+        grafana.locator('select').select_option('Q')
+        grafana.get_by_role('button', name='Add Grafana Metric', exact=True).click()
+        expect(page.locator('#widgets-state')).to_contain_text('Layout saved')
         page.get_by_role('button', name='Remove Active agents', exact=True).click()
         expect(page.locator('#widgets-state')).to_contain_text('Layout saved')
         assert 'E' not in device['pages']

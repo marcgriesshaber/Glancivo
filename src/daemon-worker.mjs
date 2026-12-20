@@ -374,7 +374,7 @@ const panels = displaySettings(identity.pairingToken, Date.now, github, (g, page
       try { Object.assign(result,read()); } catch { /* Missing tiles render as unavailable. */ }
     }
     return result;
-  });
+  }, sources.availableKeys);
 const server = http.createServer(async (request, response) => {
   let url;
   try {
@@ -481,9 +481,10 @@ const server = http.createServer(async (request, response) => {
       const v7 = reportHeader === 'x-meter-settings-v6' && request.headers['x-meter-settings-v7-proof'];
       const v8 = reportHeader === 'x-meter-settings-v6' && request.headers['x-meter-settings-v8-proof'];
       const v9 = reportHeader === 'x-meter-settings-v6' && request.headers['x-meter-settings-v9-proof'];
-      const suffix = v9 ? '|8' : v8 ? '|7' : v7 ? '|6' : '';
+      const v10 = reportHeader === 'x-meter-settings-v6' && request.headers['x-meter-settings-v10-proof'];
+      const suffix = v10 ? '|9' : v9 ? '|8' : v8 ? '|7' : v7 ? '|6' : '';
       panelHeaders = panels.report(nonce, suffix ? request.headers[reportHeader]+suffix : request.headers[reportHeader],
-        v9 || v8 || v7 || request.headers[`${reportHeader}-proof`], remoteAddress, release);
+        v10 || v9 || v8 || v7 || request.headers[`${reportHeader}-proof`], remoteAddress, release);
       wifiTransportState.lastAuthenticatedAt = new Date().toISOString();
       wifiTransportState.lastAuthenticatedRemoteAddress = remoteAddress;
       authenticatedWifiPeers.delete(remoteAddress);

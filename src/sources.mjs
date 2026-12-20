@@ -93,12 +93,25 @@ export function createSources({stateDirectory,clock=Date.now,readers={}}) {
       }
     }
   }
+  // Both editors need connection state after restart, before a page is selected.
+  function restore(s) {
+    if (s.config && !s.busy && s.status === 'loading') void refresh(s,s.config,false);
+  }
   return {
     status() {
-      // Restore the editor after a restart even if no display has requested a page.
-      const g = slots.get('grafana');
-      if (g.status === 'loading' && !g.busy && g.config) void refresh(g,g.config,false);
+      for (const s of slots.values()) restore(s);
       return Object.fromEntries([...slots].map(([id,s])=>[id,s.status]));
+    },
+    availableKeys() {
+      let keys = '';
+      for (const s of slots.values()) {
+        restore(s);
+        if (s.status !== 'connected') continue;
+        for (const k of s.def.keys) {
+          if (!metricKeys.includes(k) || (s.config['query'+suffix(k)] && s.tiles[k])) keys += k;
+        }
+      }
+      return keys;
     },
     metrics() {
       const c = slots.get('grafana').config ?? {};

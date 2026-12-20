@@ -494,7 +494,7 @@ static meter_widget_data_t widget_fixture(char key)
     case 'Z': value="100"; label="Availability"; detail="%"; note="Low 100   High 100"; chart="999999999999"; break;
     case 'U': value="7"; label="Cards"; detail="2 past due today"; note="Next at 15:30"; break;
     case 'V': value="15:30"; label="Today"; detail="In 1h 20m"; break;
-    case 'N': value="284.63"; label="EUR"; detail="Budget 500.00 EUR"; note="56.9% used"; chart="99999999999000000000"; break;
+    case 'N': value="284.63"; label="EUR"; detail="Budget 500.00 EUR   56.9%"; note="Forecast 420.00 EUR"; chart="99999999999000000000"; break;
     case 'O': value="196.42"; label="USD"; detail="Budget 250.00 USD"; note="78.6% used (estimated)"; chart="99999999999999900000"; break;
     case 'D': value="6:30"; label="Current task"; detail="2h 30m"; note="Glancivo Companion"; chart="000000009999009950000000"; break;
     case 'W': value="30:00"; label="4 days tracked"; detail="7:30 per active day"; note="6:30 today"; chart="9897000"; break;

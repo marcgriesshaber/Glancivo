@@ -1721,6 +1721,8 @@ void meter_ui_key_release(bool held, uint32_t now)
     if (gesture >= 0) run_key(key_map[gesture]);
 }
 
+const char *meter_ui_page_layout(void) { return page_layout; }
+
 int meter_ui_remote_state(char *dst, size_t size, const char *ack, bool ok)
 {
     int flags = (CONFIG_METER_IDLE_DIM_SECONDS > 0) | (s_recovery_callback ? 2 : 0) | (request_factory_reset ? 16 : 0);

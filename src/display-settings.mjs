@@ -13,12 +13,12 @@ const layout = (pages, expanded, version) => (version >= 6 || !/[DWK]/.test(page
   [...pages].every(k => 'rbpvi'.includes(k) || (expanded && widgets.includes(k)));
 
 // Prioritize the visible tile without starving the rest of a long carousel.
-function widgetHeaders(key, nonce, sequence, d, pages, active, values) {
+function widgetHeaders(key, nonce, sequence, d, pages, active, values, availability) {
   const keys = [...pages].filter(k => widgets.includes(k) && k !== active);
   const start = (d.cursor ?? 0) % (keys.length || 1);
   const queue = [...keys.slice(start), ...keys.slice(0,start)];
   if (widgets.includes(active) && pages.includes(active)) queue.unshift(active);
-  let text = sequence, consumed = 0;
+  let text = availability === undefined ? sequence : `@${availability}:${sequence}`, consumed = 0;
   const clean = (s,n) => String(s ?? '').replace(/[^\x20-\x7e]|[|~]/g,'-').trim().slice(0,n);
   for (const k of queue) {
     const w = values[k] ?? {};
@@ -74,8 +74,13 @@ function permitted(action, s) {
   const flag = {wifi:2, check:4, install:8, reset:16};
   return Object.hasOwn(flag, action) && Boolean(flag[action] & s.flags);
 }
-export function displaySettings(key, clock = Date.now, github, provider) {
+export function displaySettings(key, clock = Date.now, github, provider, availableKeys = () => '') {
   const devices = new Map();
+  function canAdd(action, pages) {
+    if (!action.startsWith('pages-')) return true;
+    const allowed = pages + availableKeys();
+    return [...action.slice(6)].every(k => !sourceKeys.includes(k) || allowed.includes(k));
+  }
   function fresh(d) { return clock() - d.seen <= LIVE; }
   function expire(d) {
     if (d.pending && clock() >= d.pending.until) { d.pending = null; d.result = 'Expired without confirmation'; }
@@ -102,12 +107,14 @@ export function displaySettings(key, clock = Date.now, github, provider) {
         return 202;
       }
       if (!permitted(action, d)) return 400;
+      if (!canAdd(action, d.pages)) return 403;
       d.pending = {id:randomBytes(8).toString('hex'), action, until:clock()+WAIT}; d.result = null;
       return 202;
     },
     report(nonce, text, mac, address, release) {
       if (!/^[a-f0-9]{32}$/.test(nonce) || typeof text !== 'string' || text.length > 319 || !/^[a-f0-9]{64}$/.test(mac ?? '')) return;
-      const version = text.endsWith('|8') ? 8 : text.endsWith('|7') ? 7 : text.endsWith('|6') ? 6 : 5;
+      const sourceReport = text.endsWith('|9'); // v8 layout plus encrypted availability for phone editing
+      const version = sourceReport || text.endsWith('|8') ? 8 : text.endsWith('|7') ? 7 : text.endsWith('|6') ? 6 : 5;
       const m = reportPattern.exec(version >= 6 ? text.slice(0,-2) : text);
       if (!m || !timingSafeEqual(Buffer.from(mac,'hex'), Buffer.from(settingsProof(key,'report',nonce,text),'hex'))) return;
       const [,id,b,n,a,f,index,count,ack,ok,ota,pages,bindings,sequence,action,active,automationText] = m;
@@ -136,9 +143,9 @@ export function displaySettings(key, clock = Date.now, github, provider) {
             if (other !== d && other.widgets >= 5 && fresh(other)) requested += other.pages;
           }
           const values = provider(g,[...new Set(requested)].join(''));
-          Object.assign(extra, widgetHeaders(key,nonce,sequence,d,pages,active,values));
+          Object.assign(extra, widgetHeaders(key,nonce,sequence,d,pages,active,values,sourceReport ? availableKeys() : undefined));
         }
-        if (g.authenticated || g.state === 'pending' || privatePages(pages)) {
+        if (sourceReport || g.authenticated || g.state === 'pending' || privatePages(pages)) {
           for (const name of ['GitHub','Widgets']) {
             const field = 'X-Meter-' + name;
             if (extra[field]) extra[field] = seal(key,nonce,name.toLowerCase(),extra[field]);
@@ -153,6 +160,9 @@ export function displaySettings(key, clock = Date.now, github, provider) {
       if (devices.size > 16) devices.delete(devices.keys().next().value);
       if (d.pending && /^(schedule|carousel|offline)-/.test(d.pending.action) && !permitted(d.pending.action, d)) {
         d.pending = null; d.result = 'Display no longer supports this request';
+      }
+      if (d.pending && !canAdd(d.pending.action, pages)) {
+        d.pending = null; d.result = 'Connect the source before adding this widget';
       }
       if (!d.pending) return extra;
       const command = `${id}:${d.pending.id}:${d.pending.action}`;

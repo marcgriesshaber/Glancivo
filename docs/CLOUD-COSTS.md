@@ -20,18 +20,30 @@ keys are optional strings `budget`, `subscription`, and `profile`. Azure uses
 values fail before authentication. Budget is a positive decimal with at most
 two fraction digits, at most 1 trillion. No currency symbols or separators.
 
-`value` is the returned cost rounded to two decimals; `detail` identifies its
-currency. With a budget, detail also shows the user-entered monthly budget in
-that same currency, and note shows cost / budget as a percentage. This budget is
-local input, not a budget fetched from Azure or AWS, and does not change any
-cloud budget. No currency conversion, forecast or monthly extrapolation occurs.
-Negative credits remain negative; percentages over 100 are retained.
+`value` is actual month-to-date spend rounded to two decimals; `label` is the
+provider currency. A configured budget is local input in that same currency,
+not a fetched cloud budget. No currency conversion or local cost extrapolation
+occurs. Negative credits remain negative; percentages over 100 are retained.
 
-ASCII limits are 12/26/28/28/84 for value/label/detail/note/chart. A budget creates
-a 20-digit progress bar (0 or 9), capped visually at 100%; negative costs and
-missing budgets have an empty chart. Unsupported magnitudes that cannot fit
-are rejected rather than silently truncated. Missing costs are never zero.
-Explicit provider zero costs are valid.
+Azure optionally reads the genuine Cost Management forecast. With a budget,
+`detail` is `Budget 500.00 EUR   56.9%`; otherwise it explicitly labels the bar as
+`50.0% of forecast` or `63.0% of month elapsed`. The note shows `Forecast 420.00 EUR`
+or `Forecast unavailable`.
+The forecast total already includes actual rows: the separately queried actual
+is **never added to it**. Actual spend always remains the primary value.
+
+Azure always sends a 20-digit chart containing only `9` and `0`. Its basis is
+actual / budget when configured, otherwise actual / positive forecast, otherwise
+the fraction of the UTC month elapsed. Each filled digit represents five percent;
+the bar is visually clamped to 0–100%, including negative credits. A zero or
+negative forecast is shown in the note but cannot be a spend-progress denominator.
+
+AWS behavior is unchanged: its note shows estimated status or budget percentage,
+and its chart is empty without a budget or for negative spend.
+ASCII limits remain 12/26/28/28/84 for value/label/detail/note/chart. Optional
+budget percentages are omitted when needed to fit the detail. Unsupported actual
+or budget magnitudes that cannot fit are rejected rather than truncated.
+Missing costs are never zero; explicit provider zero costs are valid.
 
 ## Authentication and permissions
 
@@ -76,6 +88,25 @@ API version `2025-03-01`, using `ActualCost`, `MonthToDate`, and a `PreTaxCost`
 sum without grouping. Currency and cost columns are resolved by name. Sovereign
 clouds and other billing scopes are not supported.
 
+After a validated actual aggregate, Azure attempts a second subscription POST to
+[Cost Management Forecast](https://learn.microsoft.com/en-us/rest/api/cost-management/forecast/usage?view=rest-cost-management-2025-03-01),
+API version `2025-03-01`. It uses `ActualCost`, `Custom`, the full UTC calendar
+month from the first day at 00:00:00 through the final day at 23:59:59,
+`includeActualCost: true`, `includeFreshPartialCost: false`, and daily
+`PreTaxCost` / `Sum` aggregation without filters or grouping. This is a provider
+forecast, not a local linear projection. Availability depends on Azure access,
+subscription history and provider support.
+
+Forecast columns are resolved by name (`PreTaxCost`, `UsageDate`, `CostStatus`,
+`Currency`) with validated types. Every calendar day must occur exactly once;
+dates must be valid numeric YYYYMMDD values within the requested month. Status
+must be `Actual` or `Forecast`, with no future actual or past forecast rows
+(today may be either). At least one forecast row is required. Every row must
+match the actual currency and contain a finite, bounded cost. Missing days,
+duplicate dates, unknown status, malformed data or any nonempty pagination link
+make the forecast unavailable. Pagination links are never followed. These strict
+checks deliberately favor unavailable forecasts over potentially partial totals.
+
 AWS sends one POST directly to `https://ce.us-east-1.amazonaws.com/`, calling
 [GetCostAndUsage](https://docs.aws.amazon.com/aws-cost-management/latest/APIReference/API_GetCostAndUsage.html)
 with `UnblendedCost`, monthly granularity, and the UTC month start through
@@ -94,11 +125,17 @@ Callers should cache results and choose a low polling frequency.
 ## Failure and security contract
 
 Each call has a 20-second overall deadline covering authentication, HTTPS and
-streamed JSON. CLI output is limited to 64 KiB; the HTTP body to 1 MiB. There are
+streamed JSON. The optional Azure forecast also has a five-second cap (half the
+overall timeout when a smaller timeout is injected). If either deadline expires
+after Azure actual spend has been validated, the call returns that actual spend
+with `Forecast unavailable` and aborts transport. All other forecast failures
+also preserve actual spend; failures before validated actual still reject.
+CLI output is limited to 64 KiB; the HTTP body to 1 MiB. There are
 no application retries, redirects or pagination follow-ups. A continuation token,
 unexpected groups, missing aggregate, multiple aggregate rows, invalid currency,
 nonfinite cost, invalid credential output or malformed JSON rejects the complete
-read. No partial totals are returned. CLI credentials stay in memory; no token,
+actual read. No partial actual totals are returned; invalid optional forecasts
+are discarded independently. CLI credentials stay in memory; no token,
 provider response, subprocess output or raw exception is logged or persisted.
 HTTPS uses the platform's standard TLS certificate verification.
 
@@ -115,7 +152,10 @@ individual TAP cases). Tests inject synthetic CLI and HTTPS implementations via
 `createCloudReader`; production callers use `readCloud`. Coverage includes both
 providers, budgets, SigV4 including session token, UTC boundaries, profile/env
 selection, Windows invocation, injection rejection, malformed/partial responses,
-HTTP failures, body limits and deadlines. No installed CLI, real credential,
+HTTP failures, body limits and deadlines, plus genuine forecast request shape,
+no double counting, complete daily coverage, invalid dates/status/currency,
+forecast failures preserving actual, leap months, bar bases and field limits.
+No installed CLI, real credential,
 account or network request is used by these tests.
 
 Native Windows process execution and live provider/account interoperability

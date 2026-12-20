@@ -62,10 +62,42 @@ test('Grafana preview is transient; edits survive restart without exposing crede
   await s.metric({id,key,action:'clear'});
   assert.deepEqual(createSources({stateDirectory}).metrics(),{});
 });
+test('only connected additions, encrypted unused slots and disconnect before command delivery',async t=>{
+  const key='fixture',nonce='ab'.repeat(16),id='cd'.repeat(8);
+  const s=createSources({stateDirectory:state(t),readers:{grafana:async c=>c.query ?
+    {Q:{value:c.query==='up'?'1':'45',label:c.name}} : {G:{value:'0'}}}});
+  const panels=displaySettings(key,Date.now,{snapshot:()=>({state:'off'})},(_,pages)=>s.snapshot(pages),s.availableKeys);
+  function poll(pages='rb') {
+    const text=`${id}:65:0:1:64:1:2:-:1:idle:${pages}:np0|0|-|r|0-0-1-5-0-0-0-0-0-10|9`;
+    return panels.report(nonce,text,settingsProof(key,'report',nonce,text));
+  }
+  poll();
+  for(const k of 'EIJLGQUVNOXYZ') assert.equal(panels.enqueue(id,'pages-r'+k),403);
+  assert.ok(await s.change({id:'grafana',config:{url:'https://example.invalid/'}}));
+  assert.equal(panels.enqueue(id,'pages-rX'),403);
+  for(const [key,query,name] of [['Q','up','Health'],['X','cpu','Load']])
+    await s.metric({id:'grafana',action:'save',key,metric:{uid:'prom',name,query}});
+  assert.equal(s.availableKeys(),'GQX');
+  assert.equal(s.snapshot('QX').Q.value,'1');
+  assert.equal(s.snapshot('QX').X.value,'45');
+  const sealed=poll()['X-Meter-Widgets'];
+  assert.match(sealed,/^!/);
+  if(process.env.METER_PRIVATE_DECODER) {
+    const d=spawnSync(process.env.METER_PRIVATE_DECODER,[sealed,key,nonce,'widgets'],{encoding:'utf8'});
+    assert.equal(d.status,0); assert.equal(d.stdout.trim(),'@GQX:0');
+  }
+  assert.equal(panels.enqueue(id,'pages-rQX'),202);
+  await s.change({id:'grafana',disconnect:true});
+  assert.equal(poll()['X-Meter-Command'],undefined);
+  assert.equal(panels.list()[0].pending,null);
+  poll('rbQX');
+  assert.equal(panels.enqueue(id,'pages-Xr'),202);
+  assert.match(poll('rbQX')['X-Meter-Command'],/:pages-Xr$/);
+});
 test('signed version 7/8 gates private pages even without GitHub',()=>{
   const key='fixture',nonce='ab'.repeat(16),id='cd'.repeat(8),keys='EIJLGQUVNOXYZ';
   const all='rbpviahmngctoldxFBHRPMCSATzDWK'+keys;
-  const panels=displaySettings(key,Date.now,{snapshot:()=>({state:'off'})},()=>Object.fromEntries([...keys].map(k=>[k,{value:'7',label:'Private'}])));
+  const panels=displaySettings(key,Date.now,{snapshot:()=>({state:'off'})},()=>Object.fromEntries([...keys].map(k=>[k,{value:'7',label:'Private'}])),()=>keys);
   function poll(pages,v,active='r') {
     const text=`${id}:65:0:1:64:1:2:-:1:idle:${pages}:np0|0|-|${active}|0-0-1-5-0-0-0-0-0-10|${v}`;
     return panels.report(nonce,text,settingsProof(key,'report',nonce,text));
