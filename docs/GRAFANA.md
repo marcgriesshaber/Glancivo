@@ -2,7 +2,7 @@
 
 1. On the companion computer, connect with your Grafana URL (including any subpath) and a read-only token if required.
 2. Under **Account → Grafana**, click **Choose metric**. Pick a Prometheus source from the list. If there is only one, it is selected automatically.
-3. Click a suggested measurement or search the names reported by your source and select one. The companion builds the query, fills in a short title, suggests a unit when known and previews the current value. For multiple series, use **Combine values** to choose an average, maximum, minimum, sum or count.
+3. Choose a suggested measurement directly, or narrow the list with a category and a few words in any order. Only categories matching the source appear. Search accepts friendly names and Prometheus identifiers. Use the arrow keys to browse and Enter to preview, or click a row. Filtering alone keeps the current selection. The companion builds the query, fills in a short title, suggests a unit when known and previews the current value. For multiple series, use **Combine values** to choose an average, maximum, minimum, sum or count.
 4. Click **Save metric** and add the page under **Widgets**. Repeat for up to four pages on the same Grafana instance. Use **Configure** to edit one without affecting the others.
 
 **Advanced** is optional. Use it to change the title or unit, supply a custom PromQL expression, or enter a UID manually if discovery is restricted. A unit is a label, not a conversion. Suggestions depend on metric names; a matching name does not guarantee current samples. No dashboard editing rights are needed.

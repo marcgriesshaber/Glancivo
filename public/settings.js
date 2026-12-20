@@ -640,7 +640,7 @@ async function openMetric(key) {
   if (phone || metricBusy || sourceStates?.grafana !== 'connected') return;
   metricKey=key; const session=++metricSession, saved=grafanaMetrics[key];
   metricForm.reset(); el('metric-advanced').open=false; catalogSequence++; metricCatalog=[]; renderCatalog();
-  el('metric-suggestions').replaceChildren();
+  el('metric-choice').value='';
   el('metric-title').textContent=`Configure ${widgetName(key)}`;
   for (const field of ['name','uid','query','unit']) el('metric-'+field).value=saved?.[field] || '';
   describeMetric();
@@ -664,13 +664,13 @@ el('metric-datasource').onchange=()=> {
   for (const f of ['name','unit','query','search','preset']) el('metric-'+f).value='';
   el('metric-value').textContent='—'; describeMetric(); loadCatalog();
 };
-el('metric-uid').oninput=()=> { el('metric-datasource').value=''; catalogSequence++; metricCatalog=[]; renderCatalog(); el('metric-suggestions').replaceChildren(); };
+el('metric-uid').oninput=()=> { el('metric-datasource').value=''; catalogSequence++; metricCatalog=[]; renderCatalog(); };
 el('metric-preset').onchange=()=> {
   const preset=metricPresets[el('metric-preset').value];
   if (preset) { el('metric-name').value=preset[0]; el('metric-query').value=preset[1]; el('metric-unit').value=preset[2]; }
   el('metric-value').textContent='—';
 };
-metricForm.addEventListener('input',e=> { el('metric-value').textContent='—'; if (e.target.id==='metric-query') el('metric-preset').value=''; });
+metricForm.addEventListener('input',e=> { if (e.target.id!=='metric-search') el('metric-value').textContent='—'; if (e.target.id==='metric-query') el('metric-preset').value=''; });
 let metricCatalog=[], catalogSequence=0, previewSequence=0;
 const commonMetrics = [
   ['up','Available targets','nodes','sum'],
@@ -679,11 +679,65 @@ const commonMetrics = [
   ['process_resident_memory_bytes','App memory','bytes','avg'],
   ['prometheus_tsdb_head_series','Active series','series','sum']
 ];
+const metricGroups = [
+  ['CPU',/cpu|loadavg/], ['Memory',/memory|memstats|heap|resident|cache/],
+  ['Traffic',/request|http|network|traffic|response/], ['Storage',/disk|storage|filesystem|tsdb/],
+  ['Health',/^up$|health|error|fail|restart|uptime/]
+];
+const searchBox=el('metric-search'), results=el('metric-suggestions');
+let filter='All', choices=[];
 function renderCatalog() {
-  const select=el('metric-choice'), chosen=select.value, term=el('metric-search').value.toLowerCase();
-  select.replaceChildren(new Option('Choose a metric',''));
-  for (const name of metricCatalog.filter(n=>n.toLowerCase().includes(term))) select.add(new Option(name,name));
-  select.value=chosen;
+  searchBox.parentElement.parentElement.hidden=!metricCatalog.length;
+  if (!metricCatalog.length) { filter='All'; choices=[]; results.replaceChildren(); return; }
+  const words=searchBox.value.toLowerCase().replace(/\bram\b/g,'memory').split(/[\s_:.-]+/).filter(Boolean);
+  const matches=choices.filter(c=>(filter==='All'||c.groups.includes(filter)) && words.every(w=>c.search.includes(w)));
+  el('metric-count').textContent=matches.length ? `${matches.length} ${matches.length===1?'match':'matches'}${matches.some(c=>c.featured)?' · Suggested first':''}` : 'No matches. Try another word or category.';
+  for (const b of el('metric-filters').children) b.setAttribute('aria-pressed',String(b.textContent===filter));
+  results.replaceChildren(); results.scrollTop=0;
+  if (!matches.length) {
+    const reset=node('button','','Clear filters'); reset.type='button';
+    reset.onclick=()=>{ filter='All'; searchBox.value=''; renderCatalog(); searchBox.focus(); }; results.append(reset); return;
+  }
+  function append(start) {
+    for (const c of matches.slice(start,start+40)) {
+      const b=node('button','metric-option'); b.type='button'; b.dataset.query=c.query;
+      b.setAttribute('aria-pressed',String(c.query===el('metric-query').value));
+      b.append(node('strong','',c.label),node('small','',c.name));
+      b.onclick=()=>{
+        el('metric-choice').value=c.preset?'':c.name;
+        if (c.preset) { el('metric-preset').value=c.preset; el('metric-preset').onchange(); livePreview(); }
+        else chooseMetric(true);
+      };
+      results.append(b);
+    }
+    if (matches.length>start+40) {
+      const more=node('button','','Show more'); more.type='button';
+      more.onclick=()=>{ more.remove(); append(start+40); results.children[start+40].focus(); }; results.append(more);
+    }
+  }
+  append(0);
+}
+function buildChoices() {
+  function add(name,label,query,featured,preset) {
+    const search=`${label} ${name}`.toLowerCase();
+    const groups=metricGroups.filter(([,re])=>re.test(name.toLowerCase())).map(([g])=>g);
+    choices.push({name,label,query,featured,preset,groups,search:search+' '+groups.join(' ').toLowerCase()});
+  }
+  for (const [key,required] of [['cpu',['node_cpu_seconds_total']],['memory',['node_memory_MemAvailable_bytes','node_memory_MemTotal_bytes']],['requests',['http_requests_total']]]) {
+    if (required.every(n=>metricCatalog.includes(n))) add(required[0],metricPresets[key][0],metricPresets[key][1],true,key);
+  }
+  for (const name of metricCatalog) {
+    const known=commonMetrics.find(m=>m[0]===name);
+    const label=known?.[1] || name.replace(/[_:]+/g,' ').replace(/^./,s=>s.toUpperCase());
+    add(name,label,`${known?.[3]||'avg'}(${name})`,!!known);
+  }
+  choices.sort((a,b)=>Number(b.featured)-Number(a.featured));
+  const filters=el('metric-filters'); filters.replaceChildren();
+  for (const group of ['All',...metricGroups.map(([g])=>g)]) {
+    if (group!=='All' && !choices.some(c=>c.groups.includes(group))) continue;
+    const b=node('button','',group); b.type='button'; b.onclick=()=>{filter=group;renderCatalog();}; filters.append(b);
+  }
+  renderCatalog();
 }
 function describeMetric() {
   el('metric-caption').textContent=el('metric-name').value.trim() || 'Live preview';
@@ -694,28 +748,15 @@ function describeMetric() {
 }
 async function loadCatalog(saved) {
   const session=metricSession, sequence=++catalogSequence, uid=el('metric-uid').value;
-  ++previewSequence; metricCatalog=[]; renderCatalog(); el('metric-suggestions').replaceChildren();
+  ++previewSequence; metricCatalog=[]; el('metric-choice').value=''; renderCatalog();
   if (!uid) { el('metric-feedback').textContent='Select a data source first.'; return; }
   el('metric-feedback').textContent='Finding available metrics…';
   try {
     const data=await metricRequest('catalog',null,{uid});
     if (session!==metricSession || sequence!==catalogSequence) return;
     metricCatalog=[...new Set((data.metrics || []).filter(n=>typeof n==='string' && /^[a-zA-Z_:][a-zA-Z0-9_:]*$/.test(n)))].sort();
-    renderCatalog();
-    for (const [key,required] of [['cpu',['node_cpu_seconds_total']],['memory',['node_memory_MemAvailable_bytes','node_memory_MemTotal_bytes']],['requests',['http_requests_total']]]) {
-      if (!required.every(n=>metricCatalog.includes(n))) continue;
-      const button=node('button','metric-suggestion',metricPresets[key][0]); button.type='button';
-      button.dataset.query=metricPresets[key][1];
-      button.onclick=()=> { el('metric-choice').value=''; el('metric-preset').value=key; el('metric-preset').onchange(); livePreview(); };
-      el('metric-suggestions').append(button);
-    }
-    for (const [name,label,,method] of commonMetrics) if (metricCatalog.includes(name)) {
-      const button=node('button','metric-suggestion',label); button.type='button';
-      button.dataset.query=`${method}(${name})`;
-      button.onclick=()=> { el('metric-search').value=''; renderCatalog(); el('metric-choice').value=name; chooseMetric(true); };
-      el('metric-suggestions').append(button);
-    }
-    el('metric-feedback').textContent=metricCatalog.length ? 'Choose a suggestion or browse your metrics below.' : 'No metrics found. You can enter a custom query in Advanced.';
+    buildChoices();
+    el('metric-feedback').textContent=metricCatalog.length ? 'Select a metric for a live preview.' : 'No metrics found. You can enter a custom query in Advanced.';
     if (saved && saved.query===el('metric-query').value) {
       const parts=/^(avg|sum|max|min|count)\(([a-zA-Z_:][a-zA-Z0-9_:]*)\)$/.exec(saved.query);
       if (parts && metricCatalog.includes(parts[2])) {
@@ -731,7 +772,7 @@ async function loadCatalog(saved) {
 function chooseMetric(suggested=false) {
   const name=el('metric-choice').value; if (!name) return;
   const common=commonMetrics.find(m=>m[0]===name);
-  if (suggested && common) el('metric-aggregation').value=common[3];
+  if (suggested) el('metric-aggregation').value=common?.[3] || 'avg';
   el('metric-name').value=(common?.[1] || name.replace(/_/g,' ')).slice(0,20);
   el('metric-unit').value=common?.[2] || (name.endsWith('_bytes') ? 'bytes' : name.endsWith('_seconds') ? 's' : name.endsWith('_ratio') ? 'ratio' : '');
   el('metric-query').value=el('metric-aggregation').value+'('+name+')';
@@ -750,16 +791,19 @@ async function livePreview() {
     el('metric-feedback').textContent='Live preview · ready to save';
   } catch { if (session===metricSession && sequence===previewSequence) { el('metric-value').textContent='—'; el('metric-feedback').textContent='Could not preview metric. Try Preview again or check Advanced.'; } }
 }
-el('metric-search').oninput=renderCatalog;
-el('metric-choice').onchange=()=>chooseMetric(true);
+searchBox.oninput=renderCatalog;
+searchBox.onkeydown=e=>{
+  if (e.key==='Enter'||e.key==='ArrowDown') { e.preventDefault(); const first=results.querySelector('.metric-option'); if (e.key==='Enter') first?.click(); else first?.focus(); }
+};
+results.onkeydown=e=>{
+  if (!['ArrowDown','ArrowUp'].includes(e.key)) return;
+  e.preventDefault(); (e.key==='ArrowDown'?e.target.nextElementSibling:e.target.previousElementSibling||searchBox)?.focus();
+};
 el('metric-aggregation').onchange=()=>chooseMetric();
 metricForm.addEventListener('input',e=>{
+  if (e.target===searchBox) return;
   ++previewSequence;
   if (['metric-preset','metric-query','metric-uid'].includes(e.target.id)) el('metric-choice').value='';
-  if (['metric-search','metric-choice'].includes(e.target.id) && !el('metric-choice').value && !el('metric-advanced').open) {
-    for (const f of ['name','query','unit','preset']) el('metric-'+f).value='';
-    el('metric-feedback').textContent='Select a metric to preview it.';
-  }
   describeMetric();
 });
 async function changeMetric(action) {
@@ -768,7 +812,7 @@ async function changeMetric(action) {
   const key=metricKey, metric=Object.fromEntries(['uid','name','query','unit'].map(field=>[field,el('metric-'+field).value.trim()]));
   if (action!=='clear' && !metric.query && !el('metric-advanced').open) {
     el('metric-feedback').textContent=metric.uid ? 'Choose a metric first.' : 'Choose a data source first.';
-    el(metric.uid ? 'metric-choice' : 'metric-datasource').focus(); return;
+    el(metric.uid ? 'metric-search' : 'metric-datasource').focus(); return;
   }
   if (action !== 'clear' && (!/^[ -~]{1,20}$/.test(metric.name) || !metric.uid || !metric.query || metric.unit.length > 10)) {
     el('metric-advanced').open=true; el('metric-feedback').textContent='Choose a metric above, or complete the custom query in Advanced. The name needs 1–20 ASCII characters.'; return;
@@ -784,7 +828,7 @@ async function changeMetric(action) {
     if (action==='clear') {
       delete grafanaMetrics[key]; const uid=el('metric-datasource').value;
       metricForm.reset(); el('metric-value').textContent='—';
-      el('metric-datasource').value=el('metric-uid').value=uid; renderCatalog(); describeMetric();
+      el('metric-datasource').value=el('metric-uid').value=uid; el('metric-choice').value=''; filter='All'; renderCatalog(); describeMetric();
     }
     else { el('metric-value').textContent=result.value; describeMetric(); if (action==='save') grafanaMetrics[key]=metric; }
     el('metric-feedback').textContent=action==='save' ? 'Metric saved.' : action==='clear' ? 'Metric cleared.' : 'Live query result';

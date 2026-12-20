@@ -843,21 +843,29 @@ footer {
 .settings #metric-form details label { margin-top:14px; }
 .settings :is(#metric-advanced,.source-advanced) { border:1px solid var(--line); padding:14px; border-radius:12px; }
 .settings :is(#metric-advanced,.source-advanced) summary { cursor:pointer; color:var(--sub); font-size:.85rem; }
-.settings #metric-suggestions { display:flex; flex-wrap:wrap; gap:8px; margin-top:10px; }
-.settings #metric-suggestions button { width:auto; padding:9px 13px; border:1px solid var(--line); border-radius:20px; font-size:.8rem; color:var(--accent); }
-.settings .metric-step { font-size:.85rem; font-weight:600; }
+.settings .metric-discovery { min-width:0; }
+.settings #metric-filters { display:flex; flex-wrap:wrap; gap:6px; margin:9px 0; }
+.settings #metric-filters button { width:auto; padding:7px 12px; border-radius:20px; font-size:.8rem; }
+.settings #metric-filters button[aria-pressed=true] { background:var(--solid); color:var(--on-solid); }
+.settings #metric-count { display:block; font-size:.78rem; color:var(--sub); margin-bottom:5px; }
+.settings #metric-suggestions { overflow:auto; max-height:clamp(150px,23dvh,246px); border:1px solid var(--line); border-radius:12px; overscroll-behavior:contain; }
+.settings #metric-suggestions button { display:block; position:relative; width:100%; text-align:left; padding:9px 34px 9px 14px; color:var(--ink); background:transparent; border:0; border-radius:0; font-size:.88rem; white-space:normal; overflow-wrap:anywhere; }
+.settings #metric-suggestions button+button { border-top:1px solid var(--line); }
+.settings #metric-suggestions small { display:block; margin-top:3px; font:12px ui-monospace,monospace; color:var(--sub); }
+.settings #metric-suggestions button:is(:hover,:focus-visible,[aria-pressed=true]) { background:var(--wash); color:var(--accent); outline-offset:-3px; }
+.settings #metric-suggestions button[aria-pressed=true]::after { content:'✓'; position:absolute; right:14px; top:14px; font-size:1.1rem; }
 .settings #metric-dialog .eyebrow { margin:0 0 8px; }
 .settings #metric-dialog h2 { margin:0 0 16px; }
 .settings #metric-dialog .metric-result { padding:12px 16px; gap:4px; }
 .settings #metric-suffix { color:var(--sub); }
-.settings #metric-suggestions button[aria-pressed=true] { color:var(--on-solid); background:var(--solid); }
 .settings #metric-form select { text-overflow:ellipsis; }
 .settings .metric-card > div { min-width:0; }
 .settings #grafana-metrics { margin-bottom:16px; }
 .settings #metric-form label[hidden] { display:none; }
 @media(min-width:570px) {
   .settings #metric-form { grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
-  .settings #metric-form > :is([for="metric-search"],[for="metric-choice"],.metric-result,#metric-feedback) { grid-column:auto; }
+  .settings #metric-form > :is(.metric-result,#metric-feedback) { grid-column:auto; }
+  .settings #metric-form:has([for="metric-aggregation"]:not([hidden])) > :is([for="metric-aggregation"],#metric-advanced) { grid-column:auto; align-self:end; }
   .settings #metric-form label { grid-template-columns:minmax(0,1fr); }
 }
 /* A single alpha mask per function, shared with the LVGL title artwork. */

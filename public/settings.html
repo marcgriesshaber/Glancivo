@@ -128,9 +128,13 @@
   <p class="eyebrow"><span class="source-logo source-grafana" aria-hidden="true"></span> Grafana · Prometheus</p><h2 id="metric-title">Configure metric</h2>
   <form id="metric-form" autocomplete="off">
     <label for="metric-datasource">1. Choose your data source<select id="metric-datasource"></select></label>
-    <div class="metric-discovery"><span class="metric-step">2. Pick what to show</span><div id="metric-suggestions" aria-label="Suggested metrics"></div></div>
-    <label for="metric-search">Search your metrics<input id="metric-search" type="search" placeholder="Find a metric…"></label>
-    <label for="metric-choice">Available metrics<select id="metric-choice"><option value="">Choose a metric</option></select></label>
+    <div class="metric-discovery" hidden>
+      <label for="metric-search">2. Pick a metric<input id="metric-search" type="search" placeholder="Search by name, e.g. memory or CPU" aria-controls="metric-suggestions"></label>
+      <div id="metric-filters" role="group" aria-label="Filter by category"></div>
+      <small id="metric-count" role="status"></small>
+      <div id="metric-suggestions" role="group" aria-label="Matching metrics"></div>
+      <input id="metric-choice" type="hidden">
+    </div>
     <label for="metric-aggregation">Combine values<select id="metric-aggregation"><option value="avg">Average</option><option value="max">Maximum</option><option value="min">Minimum</option><option value="sum">Total</option><option value="count">Count</option></select></label>
     <details id="metric-advanced"><summary>Advanced · custom query and display label</summary>
       <label for="metric-name">Display name<input id="metric-name" maxlength="20" pattern="[ -~]{1,20}" placeholder="Metric name" title="Use 1–20 printable ASCII characters"></label>
