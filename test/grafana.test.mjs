@@ -204,3 +204,29 @@ test('guided setup: metrics-only access, catalog, preview and save without alert
   assert.deepEqual(s.metrics(),{Q:m});assert.equal(requests.filter(p=>p.includes('alertmanager')).length,1);
   await s.change({id,disconnect:true});await assert.rejects(s.metric({id,action:'catalog',metric:m}));
 });
+
+test('dynamic collection queries every instance with bounded concurrency and independent failures',async t=>{
+  const {metricKeys}=await import('../src/grafana.mjs');
+  let active=0, peak=0;
+  const seen=[];
+  const url=await fixture(t,(req,res)=>{
+    const path=new URL(req.url,'http://fixture');
+    const query=path.searchParams.get('query');
+    seen.push(query); active++; peak=Math.max(peak,active);
+    setTimeout(()=>{
+      active--;
+      if(query==='7') {res.writeHead(403);res.end();}
+      else json(res,metric(String(Number(query)*11)));
+    },10);
+  });
+  const metrics=Object.fromEntries([...metricKeys].map((k,i)=>[k,{uid:`p${i}`,query:String(i+1)}]));
+  const result=await readGrafana({url,metrics},{includeAlerts:false});
+  assert.equal(seen.length,metricKeys.length);
+  assert.equal(new Set(seen).size,metricKeys.length);
+  assert.ok(peak>1 && peak<=4);
+  for(const [i,k] of [...metricKeys].entries()) {
+    if(i===6) assert.equal(result[k],undefined);
+    else assert.equal(result[k].value,String((i+1)*11));
+  }
+  limits(result);
+});

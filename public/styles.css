@@ -809,8 +809,12 @@ svg.glancivo-mark { width:32px; height:32px; flex:none; overflow:visible; fill:n
 
 .settings #provider-icons .source-logo:not([hidden]) { display:inline-flex; }
 
-/* Independent Grafana metric instances reuse the existing metric fixture. */
-.settings :is([data-key="X"],[data-key="Y"],[data-key="Z"]) > .tile-preview { background-position:calc(8 * 100% / 27) var(--source-row,66.666667%); }
+/* Independent metric samples: dark and light occupy adjacent sets of three. */
+.settings [data-key="X"] { --metric-col:13; }
+.settings [data-key="Y"] { --metric-col:14; }
+.settings [data-key="Z"] { --metric-col:15; }
+[data-theme=light] .settings { --metric-offset:3; }
+.settings :is([data-key="X"],[data-key="Y"],[data-key="Z"]) > .tile-preview { background-position:calc((var(--metric-col) + var(--metric-offset,0)) * 100% / 27) 66.666667%; }
 .settings .widget-tile .metric-configure { display:inline-flex; align-self:flex-start; width:auto; min-width:0; height:auto; min-height:32px; padding:4px 10px; font-size:.75rem; border:1px solid var(--line); color:var(--accent); }
 .settings #grafana-metrics { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
 .settings #grafana-metrics[hidden] { display:none; }
@@ -887,3 +891,15 @@ svg.glancivo-mark { width:32px; height:32px; flex:none; overflow:visible; fill:n
   -webkit-mask:url('/tiles.webp') calc(var(--symbol) * 100% / 27) bottom / 2800% 400% no-repeat;
   mask:url('/tiles.webp') calc(var(--symbol) * 100% / 27) bottom / 2800% 400% no-repeat;
 }
+
+.settings .metric-add { display:flex; flex-wrap:wrap; gap:12px; align-items:center; }
+.settings .metric-add select { min-width:0; max-width:100%; flex:1 1 160px; }
+.settings .source-connect-help { color:var(--muted); line-height:1.5; }
+.settings .source-connect-help a { color:var(--ink); text-decoration:underline; }
+
+/* Every v9 metric key shares the metric artwork, including numeric keys. */
+.settings [data-metric-tile="true"] { --symbol:23; }
+.settings [data-metric-tile="true"]:not([data-key="X"]):not([data-key="Y"]):not([data-key="Z"]) > .tile-preview {
+  background-image:url('/tiles.webp'); background-size:2800% 400%; background-position:calc(8 * 100% / 27) calc(200% / 3);
+}
+[data-theme="light"] .settings [data-metric-tile="true"]:not([data-key="X"]):not([data-key="Y"]):not([data-key="Z"]) > .tile-preview { background-position-y:100%; }

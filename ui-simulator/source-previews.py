@@ -23,20 +23,23 @@ with tempfile.TemporaryDirectory() as tmp:
     script = Path(tmp)/'events.txt'
     events = []
     tick = 100
+    keys = 'EIJLGQUVNOXYZ'
     for row, theme in enumerate(['dark','light'],2):
         events.append(f'{tick} remote theme-{theme}')
         tick += 100
-        for col,key in enumerate('EIJLGQUVNO',3):
+        for col,key in enumerate(keys,3):
             events += [f'{tick} page {135+col-3}', f'{tick+100} shot {tmp}/{row}-{key}.bmp']
             tick += 160
     script.write_text('\n'.join(events+[f'{tick} end done'])+'\n')
     subprocess.run([sim,'--interaction-script',script],check=True,env={**os.environ,'SDL_VIDEODRIVER':'dummy'})
     for row in (2,3):
-        for col,key in enumerate('EIJLGQUVNO',3):
+        for col,key in enumerate(keys,3):
             tile = Image.open(Path(tmp)/f'{row}-{key}.bmp').convert('RGB')
             corner = tile.getpixel((4,4))
             assert isinstance(corner, tuple) and (sum(corner) > 384) == (row == 3)
-            canvas.paste(tile.resize((140,140),Image.Resampling.LANCZOS),(140*col,140*row))
+            # The bottom row is reserved for provider marks and title masks.
+            x,y = (col + 3*(row-2),2) if key in 'XYZ' else (col,row)
+            canvas.paste(tile.resize((140,140),Image.Resampling.LANCZOS),(140*x,140*y))
 # Keep the phone's embedded sprite below the 128 KiB fixture limit.
-canvas.save(sprite,quality=59,method=6)
+canvas.save(sprite,quality=50,method=6)
 assert sprite.stat().st_size < 131072

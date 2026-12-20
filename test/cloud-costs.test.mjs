@@ -26,7 +26,7 @@ test('exported async API and Azure direct aggregate, selected subscription and b
   assert.equal(typeof readCloud,'function');
   const {reader,calls}=fixture('azure',{platform:'linux'});
   const w=await reader('azure',{subscription,budget:'100'});
-  assert.deepEqual(w,{value:'12.50',label:'USD',detail:'Budget 100.00 USD',note:'12.5% used',chart:'99000000000000000000'});limits(w);
+  assert.deepEqual(w,{value:'12.50',label:'USD',detail:'Budget 100.00 USD   12.5%',note:'Forecast unavailable',chart:'99000000000000000000'});limits(w);
   assert.equal(calls.cli[0][0],'az');assert.ok(calls.cli[0][1].includes(subscription));assert.equal(calls.cli[0][2].shell,false);
   const [url,o]=calls.http[0];assert.equal(new URL(url).hostname,'management.azure.com');assert.ok(url.includes(subscription));
   assert.equal(o.redirect,'error');assert.equal(o.method,'POST');assert.equal(o.headers.Authorization,'Bearer synthetic-token');
@@ -93,9 +93,83 @@ test('month boundary uses UTC and end exclusive tomorrow; output limits and zero
   await safe(fixture('azure',{request:async()=>{const r=azureResponse();r.properties.rows[0][1]=1e12;return Response.json(r);}}).reader('azure'));
 });
 test('credits remain negative, budget overrun is not capped, charts stay bounded',async()=>{
-  for(const [amount,note,chart] of [[-5,'-5.0% used',''],[150,'150.0% used','9'.repeat(20)]]) {
+  for(const [amount,ratio,chart] of [[-5,'-5.0%','0'.repeat(20)],[150,'150.0%','9'.repeat(20)]]) {
     const {reader}=fixture('azure',{request:async()=>{const r=azureResponse();r.properties.rows[0][1]=amount;return Response.json(r);}});
-    const w=await reader('azure',{budget:'100'});assert.equal(w.note,note);assert.equal(w.chart,chart);limits(w);
+    const w=await reader('azure',{budget:'100'});assert.equal(w.detail,`Budget 100.00 USD   ${ratio}`);assert.equal(w.chart,chart);limits(w);
   }
   for(const patch of [{Version:2},{Version:undefined},{AccessKeyId:'x,y'}])await safe(fixture('aws',{run:async()=>JSON.stringify({...awsAuth,...patch})}).reader('aws'));
+});
+
+const forecastResponse=(unit='USD',total=420,at=now)=>({properties:{
+  columns:[{name:'Currency',type:'String'},{name:'CostStatus',type:'String'},{name:'PreTaxCost',type:'Number'},{name:'UsageDate',type:'Number'}],
+  nextLink:null,rows:Array.from({length:new Date(Date.UTC(at.getUTCFullYear(),at.getUTCMonth()+1,0)).getUTCDate()},(_,i)=>[
+    unit,i+1<at.getUTCDate()?'Actual':'Forecast',total/new Date(Date.UTC(at.getUTCFullYear(),at.getUTCMonth()+1,0)).getUTCDate(),at.getUTCFullYear()*10000+(at.getUTCMonth()+1)*100+i+1])
+}});
+function azureForecast(result=forecastResponse(),overrides={}) {
+  return fixture('azure',{request:async(url)=>Response.json(url.includes('/forecast?')?result:azureResponse()),...overrides});
+}
+test('Azure genuine monthly forecast request and no double counting of actual',async()=>{
+  const calls=[];
+  const f=azureForecast(forecastResponse(),{request:async(url,o)=>{calls.push([url,o]);return Response.json(url.includes('/forecast?')?forecastResponse():azureResponse());}});
+  const w=await f.reader('azure',{budget:'500'});
+  assert.deepEqual(w,{value:'12.50',label:'USD',detail:'Budget 500.00 USD   2.5%',note:'Forecast 420.00 USD',chart:'0'.repeat(20)});limits(w);
+  assert.equal(calls.length,2);
+  const [url,o]=calls[1];assert.equal(url,`https://management.azure.com/subscriptions/${subscription}/providers/Microsoft.CostManagement/forecast?api-version=2025-03-01`);
+  assert.equal(o.method,'POST');assert.equal(o.redirect,'error');assert.equal(o.headers.Authorization,'Bearer synthetic-token');
+  assert.deepEqual(JSON.parse(o.body),{type:'ActualCost',timeframe:'Custom',timePeriod:{from:'2026-12-01T00:00:00.000Z',to:'2026-12-31T23:59:59.000Z'},includeActualCost:true,includeFreshPartialCost:false,dataset:{granularity:'Daily',aggregation:{totalCost:{name:'PreTaxCost',function:'Sum'}}}});
+});
+test('Azure bars always identify budget, forecast or UTC elapsed month basis',async()=>{
+  const w=await azureForecast(forecastResponse('USD',25)).reader('azure');
+  assert.equal(w.detail,'50.0% of forecast');assert.equal(w.chart,'9'.repeat(10)+'0'.repeat(10));assert.equal(w.note,'Forecast 25.00 USD');
+  for(const total of [0,-5]) {
+    const w=await azureForecast(forecastResponse('USD',total)).reader('azure');
+    assert.match(w.detail,/^\d+\.\d% of month elapsed$/);assert.equal(w.chart,'9'.repeat(12)+'0'.repeat(8));limits(w);
+  }
+  const unavailable=await fixture('azure').reader('azure');
+  assert.match(unavailable.detail,/of month elapsed$/);assert.equal(unavailable.note,'Forecast unavailable');assert.match(unavailable.chart,/^[09]{20}$/);
+});
+test('Azure rejects incomplete, paginated, invalid-date, mixed-currency forecasts but preserves actual',async()=>{
+  for(const mutate of [r=>delete r.properties,r=>r.properties.nextLink='https://evil.invalid',r=>r.properties.rows.pop(),r=>r.properties.rows=[],r=>r.properties.rows.push(r.properties.rows[0]),r=>r.properties.rows[0][0]='EUR',r=>r.properties.rows[0][1]='FreshPartialCost',r=>r.properties.rows[0][2]='NaN',r=>r.properties.rows[0][3]=20261200,r=>r.properties.rows[0][3]=20261301,r=>r.properties.rows[0][3]='20261201',r=>r.properties.rows[0][3]=20261201.5,r=>r.properties.rows[30][3]=20261131,r=>r.properties.rows[0][1]='Forecast',r=>r.properties.rows[30][1]='Actual',r=>r.properties.columns[0].name='Unknown',r=>r.properties.rows[0].push(1),r=>r.properties.columns[0].type='Number']) {
+    const r=forecastResponse();mutate(r);
+    const w=await azureForecast(r).reader('azure',{budget:'100'});assert.equal(w.value,'12.50');assert.equal(w.note,'Forecast unavailable');assert.equal(w.chart,'99000000000000000000');limits(w);
+  }
+});
+test('Azure optional forecast HTTP, parsing, body-size and timeout failures preserve actual',async()=>{
+  for(const failure of [async()=>{throw Error('SECRET');},async()=>new Response(null,{status:403}),async()=>new Response('{SECRET'),async()=>new Response('x'.repeat(1048577)),async()=>new Promise(()=>{}),async()=>new Response(new ReadableStream({start(){},cancel(){}}))]) {
+    const f=fixture('azure',{timeout:40,request:async(url)=>url.includes('/forecast?')?failure():Response.json(azureResponse())});
+    const w=await f.reader('azure');assert.equal(w.value,'12.50');assert.equal(w.note,'Forecast unavailable');limits(w);
+  }
+});
+test('Azure global deadline during forecast preserves actual and aborts transport',async()=>{
+  let signal;
+  const f=fixture('azure',{timeout:60,request:async(url,o)=>{
+    signal=o.signal;
+    if(url.includes('/forecast?'))return new Promise(()=>{});
+    await new Promise(resolve=>setTimeout(resolve,45));return Response.json(azureResponse());
+  }});
+  assert.equal((await f.reader('azure')).value,'12.50');assert.equal(signal.aborted,true);
+});
+test('Azure full UTC month including leap year and year rollover, arbitrary column order',async()=>{
+  for(const instant of ['2028-02-01T00:00:00Z','2027-01-01T00:00:00Z']) {
+    const at=new Date(instant);let body;
+    const f=fixture('azure',{clock:()=>at,run:async()=>JSON.stringify({...azureAuth,expires_on:+at/1000+3600}),request:async(url,o)=>{
+      if(!url.includes('/forecast?'))return Response.json(azureResponse());
+      body=JSON.parse(o.body);return Response.json(forecastResponse('USD',100,at));
+    }});
+    const w=await f.reader('azure');assert.equal(w.note,'Forecast 100.00 USD');assert.equal(w.chart,'99000000000000000000');
+    assert.equal(body.timePeriod.from,at.toISOString());assert.equal(body.timePeriod.to,instant.startsWith('2028')?'2028-02-29T23:59:59.000Z':'2027-01-31T23:59:59.000Z');
+  }
+});
+test('Azure field limits retain actual and omit optional percent when it will not fit',async()=>{
+  const w=await azureForecast(forecastResponse('USD',999999999999)).reader('azure',{budget:'0.01'});
+  assert.equal(w.value,'12.50');assert.equal(w.note,'Forecast 999999999999.00 USD');limits(w);
+});
+
+test('Azure EUR wire example retains actual and reports forecast plus budget percentage',async()=>{
+  const f=fixture('azure',{request:async(url)=>{
+    const r=url.includes('/forecast?')?forecastResponse('EUR',420):azureResponse();
+    if(!url.includes('/forecast?'))r.properties.rows[0]=['EUR',125];
+    return Response.json(r);
+  }});
+  assert.deepEqual(await f.reader('azure',{budget:'500'}),{value:'125.00',label:'EUR',detail:'Budget 500.00 EUR   25.0%',note:'Forecast 420.00 EUR',chart:'99999000000000000000'});
 });

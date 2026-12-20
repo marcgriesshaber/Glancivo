@@ -33,6 +33,7 @@
 <section data-page="widgets" id="widgets" aria-labelledby="widgets-title">
 <div class="widgets-heading"><div><p id="widgets-count" class="eyebrow">Your display</p><h2 id="widgets-title">Screen lineup</h2></div><button id="widget-add" type="button" aria-expanded="false" aria-controls="widget-hidden-wrap" disabled><span aria-hidden="true">+</span> Add widget</button></div>
 <div id="widget-hidden-wrap" hidden><h3>Widget library</h3><p id="library-hint"></p><ul id="widget-hidden" aria-label="Available widgets"></ul></div>
+<p class="source-connect-help">Connect external sources under <a href="#account">Account</a> before adding their widgets. On a phone, set up connections and save Grafana metrics on your paired computer.</p>
 <p id="widgets-hint">Drag or use ↑ and ↓ to reorder. Keep at least one Harness usage widget. Settings stays last.</p>
 <ol id="widget-order" aria-label="Display screen order" aria-describedby="widgets-hint">
 
@@ -123,7 +124,7 @@
   <div id="github-pending" hidden><small>Your one-time code</small><strong id="github-code"></strong><a class="back" href="https://github.com/login/device" target="_blank" rel="noopener noreferrer">Continue on GitHub ↗</a></div>
   <button id="github-off" type="button" hidden>Disconnect GitHub</button>
 </section></div>
-<div id="grafana-metrics" hidden role="group" aria-label="Grafana metrics"></div>
+<div id="grafana-metrics" hidden role="group" aria-label="Saved Grafana metrics and add metric"></div>
 <dialog id="metric-dialog" aria-labelledby="metric-title">
   <p class="eyebrow"><span class="source-logo source-grafana" aria-hidden="true"></span> Grafana · Prometheus</p><h2 id="metric-title">Configure metric</h2>
   <form id="metric-form" autocomplete="off">

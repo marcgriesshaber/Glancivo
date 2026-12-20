@@ -38,7 +38,7 @@ test('bounded authenticated batches refresh visible widget and eventually all en
   }
   assert.deepEqual(seen,new Set(keys));
   if(process.env.METER_TEST_SIMULATOR){
-    lines.push('widgets-in 1~z|0|1|cpu|||','widgets-in 0~z|0|1|cpu|||1a','widgets-in 0~q|0|||||');
+    lines.push('widgets-in 1~z|0|1|cpu|||','widgets-in 0~z|0|1|cpu|||1a','widgets-in 0~?|0|||||');
     const proc=spawnSync(process.env.METER_TEST_SIMULATOR,['--settings-stdin'],{encoding:'utf8',env:{...process.env,SDL_VIDEODRIVER:'dummy'},input:lines.join('\n')+'\n'});
     assert.equal(proc.status,0,proc.stderr);assert.ok(proc.stdout.includes(pages));
     assert.equal(proc.stdout.match(/^accepted$/gm)?.length,keys.length);

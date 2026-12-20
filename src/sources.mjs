@@ -2,14 +2,13 @@ import {readFileSync, writeFileSync, renameSync, rmSync} from 'node:fs';
 import {randomUUID} from 'node:crypto';
 import {join} from 'node:path';
 import {readAgents} from './agents.mjs';
-import {readGrafana,listGrafana,listGrafanaMetrics} from './grafana.mjs';
+import {readGrafana,listGrafana,listGrafanaMetrics,metricKeys,configuredMetrics} from './grafana.mjs';
 import {readTrello} from './trello.mjs';
 import {readCloud} from './cloud-costs.mjs';
 
 // A billable Cost Explorer call should never run at display polling frequency.
-const metricKeys = ['Q','X','Y','Z'];
 const fields = ['name','uid','query','unit'];
-const suffix = key => ['', '2','3','4'][metricKeys.indexOf(key)];
+const legacyFields = ['', '2','3','4'].flatMap(s => fields.map(f => f+s));
 function persist(path,config) {
   const tmp = path+'.'+randomUUID();
   try {
@@ -19,7 +18,7 @@ function persist(path,config) {
 }
 const definitions = {
   agents: {keys:'EIJL', fields:['url','token'], seconds:10, read:readAgents},
-  grafana: {keys:'GQXYZ', fields:['url','token',...metricKeys.flatMap(k=>fields.map(f=>f+suffix(k)))], seconds:60, read:readGrafana},
+  grafana: {keys:'G'+metricKeys, fields:['url','token','metrics',...legacyFields], seconds:60, read:readGrafana},
   trello: {keys:'UV', fields:['feed'], seconds:300, read:readTrello},
   azure: {keys:'N', fields:['subscription','budget'], seconds:3600, read:async c=>({N:await readCloud('azure',c)})},
   aws: {keys:'O', fields:['profile','budget'], seconds:21600, read:async c=>({O:await readCloud('aws',c)})},
@@ -28,6 +27,10 @@ function validate(def, config) {
   if (!config || typeof config !== 'object' || Array.isArray(config)) throw Error();
   const result = {};
   for (const [k,v] of Object.entries(config)) {
+    if (k === 'metrics' && def === definitions.grafana) {
+      result.metrics = Object.fromEntries(Object.entries(configuredMetrics({metrics:v})).map(([key,m]) => [key,validate({fields},m)]));
+      continue;
+    }
     if (!def.fields.includes(k) || typeof v !== 'string' || v.length > 8192) throw Error();
     if (v.trim()) result[k] = v.trim();
   }
@@ -53,18 +56,18 @@ export function createSources({stateDirectory,clock=Date.now,readers={}}) {
     s.busy = true;
     try {
       const tiles = await s.read(config);
-      if (save && s.id === 'grafana' && metricKeys.some(k=>config['query'+suffix(k)] && !tiles[k])) return false;
+      if (save && s.id === 'grafana' && Object.keys(configuredMetrics(config)).some(k=>!tiles[k])) return false;
       const hasData = [...s.def.keys].some(k => tiles[k]?.value && tiles[k].value !== '--');
       // A metrics-only viewer may list/query Prometheus but not read alerts.
       // Let them configure the first metric without requiring a manual query.
-      if (!hasData && !(s.id === 'grafana' && !metricKeys.some(k=>config['query'+suffix(k)]) &&
+      if (!hasData && !(s.id === 'grafana' && !Object.keys(configuredMetrics(config)).length &&
           (await listGrafana(config)).length)) return false;
       if (s.version !== version) return false;
       if (save) persist(s.path,config);
       // Only consecutive measured samples, never extrapolate from a single value.
       if (save || s.status === 'error') s.history = {};
       s.history ??= {};
-      for (const key of 'EIJLGQXYZ') {
+      for (const key of 'EIJLG'+metricKeys) {
         const tile = tiles[key];
         const value = Number(tile?.value);
         if (!Number.isFinite(value)) { delete s.history[key]; continue; }
@@ -93,17 +96,29 @@ export function createSources({stateDirectory,clock=Date.now,readers={}}) {
       }
     }
   }
+  // Both editors need connection state after restart, before a page is selected.
+  function restore(s) {
+    if (s.config && !s.busy && s.status === 'loading') void refresh(s,s.config,false);
+  }
   return {
     status() {
-      // Restore the editor after a restart even if no display has requested a page.
-      const g = slots.get('grafana');
-      if (g.status === 'loading' && !g.busy && g.config) void refresh(g,g.config,false);
+      for (const s of slots.values()) restore(s);
       return Object.fromEntries([...slots].map(([id,s])=>[id,s.status]));
     },
+    availableKeys() {
+      let keys = '';
+      for (const s of slots.values()) {
+        restore(s);
+        if (s.status !== 'connected') continue;
+        const metrics = s.id === 'grafana' && configuredMetrics(s.config);
+        for (const k of s.def.keys) {
+          if (!metricKeys.includes(k) || (metrics[k] && s.tiles[k])) keys += k;
+        }
+      }
+      return keys;
+    },
     metrics() {
-      const c = slots.get('grafana').config ?? {};
-      return Object.fromEntries(metricKeys.filter(k=>c['query'+suffix(k)]).map(k=>[k,
-        Object.fromEntries(fields.map(f=>[f,c[f+suffix(k)] ?? '']))]));
+      return configuredMetrics(slots.get('grafana').config ?? {});
     },
     async metric({id,action,key,metric}) {
       const s = slots.get('grafana'), config = s.config;
@@ -115,14 +130,15 @@ export function createSources({stateDirectory,clock=Date.now,readers={}}) {
         if (s.config !== config) throw Error();
         return data;
       }
-      if (!metricKeys.includes(key) || !['save','preview','clear'].includes(action)) throw Error();
-      const next = {...config};
-      for (const f of fields) delete next[f+suffix(key)];
+      if (typeof key !== 'string' || key.length !== 1 || !metricKeys.includes(key) || !['save','preview','clear'].includes(action)) throw Error();
+      const next = {...config,metrics:configuredMetrics(config)};
+      for (const f of legacyFields) delete next[f];
+      delete next.metrics[key];
       let tile;
       if (action !== 'clear') {
         const values = validate({fields},metric);
         if (!values.uid || !values.query || values.name?.length > 20 || values.unit?.length > 10) throw Error();
-        for (const [f,v] of Object.entries(values)) next[f+suffix(key)] = v;
+        next.metrics[key] = values;
         // Only query the edited metric. An unrelated broken panel must not block editing.
         tile = (await s.read({...auth,...values},{includeAlerts:false})).Q;
         if (!tile || s.config !== config) throw Error();
@@ -157,9 +173,10 @@ export function createSources({stateDirectory,clock=Date.now,readers={}}) {
         const keys = [...s.def.keys].filter(k=>pages.includes(k));
         if (!keys.length) continue;
         if (s.config && !s.busy && clock() >= s.next) void refresh(s,s.config,false);
+        const metrics = s.id === 'grafana' && s.config && configuredMetrics(s.config);
         for (const key of keys) {
           const tile = s.tiles?.[key];
-          const reason = metricKeys.includes(key) && s.config && !s.config['query'+suffix(key)] ? 'Set up metric on computer' :
+          const reason = metricKeys.includes(key) && metrics && !metrics[key] ? 'Set up metric on computer' :
             {off:'Connect on computer',error:'Check source access',loading:'Refreshing',connected:'Not reported'}[s.status];
           result[key] = tile ? {...tile,stale:s.status==='error' || tile.stale} : {value:'--',label:reason,detail:'Companion / Account'};
         }

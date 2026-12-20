@@ -28,10 +28,6 @@ static const widget_design_t widget_designs[] = {
     {'J', "Completed tasks", "", "SINCE EXPORTER START", 0x34D399, WV_COLUMNS},
     {'L', "Tool calls", "", "", 0xA78BFA, WV_STEPS},
     {'G', "Firing alerts", "", "GRAFANA / ALERTING", 0xFF9830, WV_PULSE},
-    {'Q', "Metric 1", "", "", 0xF46800, WV_STEPS},
-    {'X', "Metric 2", "", "", 0xF46800, WV_STEPS},
-    {'Y', "Metric 3", "", "", 0xF46800, WV_STEPS},
-    {'Z', "Metric 4", "", "", 0xF46800, WV_STEPS},
     {'U', "Due today", "", "", 0x579DFF, WV_STACK},
     {'V', "Next deadline", "", "TRELLO / DUE NEXT", 0x579DFF, WV_COUNTDOWN},
     {'N', "Monthly cost", "", "AZURE / MONTH TO DATE", 0x00A4EF, WV_COUNTDOWN},
@@ -151,6 +147,8 @@ static void widget_create(lv_obj_t *page)
 
 static const widget_design_t *widget_design(char key)
 {
+    static const widget_design_t metric = {'Q', "Metric", "", "", 0xF46800, WV_STEPS};
+    if (key && strchr(METER_GRAFANA_METRIC_KEYS, key)) return &metric;
     for (unsigned i = 0; i < sizeof(widget_designs)/sizeof(widget_designs[0]); ++i)
         if (widget_designs[i].key == key) return &widget_designs[i];
     return NULL;
@@ -327,10 +325,10 @@ static void widget_render(char key, const meter_widget_data_t *data)
     bool changed = !widget_view.rendered || widget_view.key != key;
     if (!changed && !memcmp(&safe, &widget_view.last, sizeof(safe))) return;
     if (changed) {
-        bool github = key >= 'a' && key <= 'x';
+        bool github = key && strchr(METER_GITHUB_EXTRA, key);
         bool clockodo = key && strchr("DWK", key);
         static const struct { const char *keys, *name; const lv_image_dsc_t *logo; } sources[] = {
-            {"EIJL", "AI Agents", &agents_mark}, {"GQXYZ", "Grafana", &grafana_mark},
+            {"EIJL", "AI Agents", &agents_mark}, {"G" METER_GRAFANA_METRIC_KEYS, "Grafana", &grafana_mark},
             {"UV", "Trello", &trello_mark}, {"N", "Azure", &azure_mark}, {"O", "AWS", &aws_mark}
         };
         const char *brand = NULL;
@@ -361,12 +359,12 @@ static void widget_render(char key, const meter_widget_data_t *data)
             case 'J': metric = &source_checklist; break;
             case 'L': metric = &source_tools; break;
             case 'G': metric = &source_bell; break;
-            case 'Q': case 'X': case 'Y': case 'Z': metric = &source_chart; break;
             case 'U': metric = &source_calendar; break;
             case 'V': metric = &source_clock; break;
             case 'N': case 'O': metric = &source_wallet; break;
             default: break;
         }
+        if (key && strchr(METER_GRAFANA_METRIC_KEYS, key)) metric = &source_chart;
         bool pr = key == 'h' || key == 'm' || clockodo || metric;
         lv_obj_set_pos(widget_view.pr_icon, 408, metric ? 77 : 80);
         lv_obj_set_flag(widget_view.icon, LV_OBJ_FLAG_HIDDEN, pr);
@@ -406,8 +404,8 @@ static void widget_render(char key, const meter_widget_data_t *data)
     lv_obj_set_flag(widget_view.panel, LV_OBJ_FLAG_HIDDEN, diff);
     lv_obj_set_style_text_font(widget_view.value, font, 0);
     bool chart = safe.chart[0] != 0;
-    bool source = key && strchr("EIJLGQUVNOXYZ", key);
-    bool metric = key && strchr("QXYZ", key);
+    bool source = key && strchr("EIJLGUVNO" METER_GRAFANA_METRIC_KEYS, key);
+    bool metric = key && strchr(METER_GRAFANA_METRIC_KEYS, key);
     bool available = len && strcmp(safe.value,"--");
     if (metric) widget_text_set(widget_view.title, available && safe.label[0] ? safe.label : design->title);
     lv_obj_set_flag(widget_view.eyebrow, LV_OBJ_FLAG_HIDDEN, source || (chart && digits));
@@ -494,7 +492,7 @@ static meter_widget_data_t widget_fixture(char key)
     case 'Z': value="100"; label="Availability"; detail="%"; note="Low 100   High 100"; chart="999999999999"; break;
     case 'U': value="7"; label="Cards"; detail="2 past due today"; note="Next at 15:30"; break;
     case 'V': value="15:30"; label="Today"; detail="In 1h 20m"; break;
-    case 'N': value="284.63"; label="EUR"; detail="Budget 500.00 EUR"; note="56.9% used"; chart="99999999999000000000"; break;
+    case 'N': value="284.63"; label="EUR"; detail="Budget 500.00 EUR   56.9%"; note="Forecast 420.00 EUR"; chart="99999999999000000000"; break;
     case 'O': value="196.42"; label="USD"; detail="Budget 250.00 USD"; note="78.6% used (estimated)"; chart="99999999999999900000"; break;
     case 'D': value="6:30"; label="Current task"; detail="2h 30m"; note="Glancivo Companion"; chart="000000009999009950000000"; break;
     case 'W': value="30:00"; label="4 days tracked"; detail="7:30 per active day"; note="6:30 today"; chart="9897000"; break;
@@ -521,13 +519,27 @@ static meter_widget_data_t widget_fixture(char key)
     case 'C': value="Remaining"; label="Provider comparison"; detail="Codex 62% Claude 84%"; note="Separate primary quotas"; break;
     case 'T': value="Observed"; label="Activity heatmap"; detail="Codex 1"; note="UTC; observed quota points"; chart="000026986310000037998420000015786200000048997410000027896300000002453100000000342000"; break;
     case 'z': value="24%"; label="CPU usage"; detail="RAM 61%   Disk 38%"; note="Companion computer"; chart="253"; break;
-    default: break;
+    default:
+        if (key && strchr(METER_GRAFANA_METRIC_KEYS, key)) {
+            value="17"; label="Sample metric"; detail="ms";
+            note="Synthetic extra metric"; chart="123456789012";
+        }
+        break;
     }
     snprintf(result.value, sizeof(result.value), "%s", value);
     snprintf(result.label, sizeof(result.label), "%s", label);
     snprintf(result.detail, sizeof(result.detail), "%s", detail);
     snprintf(result.note, sizeof(result.note), "%s", note);
     snprintf(result.chart, sizeof(result.chart), "%s", chart);
+    const char *ids = METER_GRAFANA_METRIC_KEYS;
+    const char *slot = key ? strchr(ids, key) : NULL;
+    if (slot && slot - ids >= 4) {
+        unsigned i = (unsigned)(slot - ids);
+        snprintf(result.value, sizeof(result.value), "%u", 100 + i);
+        snprintf(result.label, sizeof(result.label), "Sample metric %u", i + 1);
+        for (unsigned j = 0; j < 12; ++j) result.chart[j] = '0' + (i + j) % 10;
+        result.chart[12] = 0;
+    }
     return result;
 }
 #endif

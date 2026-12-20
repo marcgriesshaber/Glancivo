@@ -41,13 +41,13 @@ On the companion computer, open **Device settings → Account**. Choose the quot
 | [GitHub](docs/GITHUB-WIDGETS.md) | Pull requests, reviews, issues, Actions and releases, including repositories you have permission to access |
 | [Clockodo](docs/COMPANION-SETUP.md#clockodo-widgets) | Current task, hours today and this week, progress toward your daily target |
 | [AI Agents (Hermes)](docs/AGENTS.md) | Active agents, requests for input, completed tasks and tool calls |
-| [Grafana](docs/GRAFANA.md) | Firing alerts and up to four Prometheus metrics, including on self-hosted Grafana |
+| [Grafana](docs/GRAFANA.md) | Firing alerts and independent Prometheus metrics (22 on widget protocol v9), including on self-hosted Grafana |
 | [Trello](docs/TRELLO.md) | Cards due today and the next deadline in local time |
-| [Azure and AWS](docs/CLOUD-COSTS.md) | Monthly costs and optional budgets. AWS may charge for Cost Explorer requests. |
+| [Azure and AWS](docs/CLOUD-COSTS.md) | Monthly costs, optional budgets and Azure’s month-end forecast when available. AWS may charge for Cost Explorer requests. |
 
 ## Choose what appears on your display
 
-**On your computer**, open **Account → Grafana → Choose metric**. Pick a Prometheus source, filter by category or name, and click a result to preview it. Save the metric without writing PromQL.
+**On your computer**, open **Account → Grafana → Add Grafana Metric**. Pick a Prometheus source, filter by category or name, and click a result to preview it. Save the metric without writing PromQL. Under Widgets, repeat the same Grafana Metric add tile for each new page; edit or remove each instance separately. Removed metrics stay saved for explicit restoration. Phones add saved metrics only.
 
 **On your phone or computer**, open **Widgets → Add widget**. Choose from 43 widgets, then drag pages or use the arrows to reorder them. Settings stays last. Use **Appearance** for night dimming.
 

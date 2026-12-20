@@ -65,13 +65,15 @@ int main(void)
     record[sizeof(record)-1] = 'r';
     if (meter_record_read(record,&copy) || meter_order_valid("rzz") || meter_order_valid("zA") ||
         meter_order_valid("rs") || meter_order_valid("r!")) return 14;
-    if (strcmp(METER_WIDGET_KEYS, METER_GITHUB_EXTRA "FBHRPMCSATzDWKEIJLGQUVNOXYZ") ||
-        METER_ORDER_SIZE != 44) return 15;
+    if (strcmp(METER_WIDGET_KEYS, METER_GITHUB_EXTRA "FBHRPMCSATzDWKEIJLGQUVNOXYZefjkquwy0123456789") ||
+        METER_ORDER_SIZE != 62) return 15;
     strcpy(p.order, "rbpvi" METER_WIDGET_KEYS);
-    if (strlen(p.order) != 43 || !meter_record_write(record, p) ||
+    if (strlen(p.order) != 61 || !meter_record_write(record, p) ||
         !meter_record_read_sized(record, sizeof(record), &copy) || strcmp(copy.order, p.order) ||
-        meter_order_page(copy.order, 42) != 43 || meter_order_page(copy.order, 43) != 2) return 16;
-    for (unsigned size = 30; size <= 43; size += size == 30 ? 3 : 10) {
+        meter_order_page(copy.order, 60) != 61 || meter_order_page(copy.order, 61) != 2) return 16;
+    const unsigned legacy_sizes[] = {30, 33, 43, 46};
+    for (unsigned j = 0; j < sizeof(legacy_sizes)/sizeof(*legacy_sizes); ++j) {
+        unsigned size = legacy_sizes[j];
         memset(record, 0, sizeof(record));
         record[0] = 65;
         strcpy((char *)record + 2, size == 30 ? "brpviA" : "rbDWK");
@@ -81,6 +83,6 @@ int main(void)
         if (meter_record_read_sized(record, size, &copy)) return 18;
     }
     if (meter_record_read_sized(record, 32, &copy) || meter_order_valid("rbEIE")) return 19;
-    puts("Legacy records and all 43 pages round-trip without truncation.");
+    puts("Legacy records and all 61 pages round-trip without truncation.");
     return 0;
 }

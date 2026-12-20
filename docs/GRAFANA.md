@@ -1,9 +1,16 @@
 # Grafana widgets
 
 1. On the companion computer, connect with your Grafana URL (including any subpath) and a read-only token if required.
-2. Under **Account → Grafana**, click **Choose metric**. Pick a Prometheus source from the list. If there is only one, it is selected automatically.
+2. Under **Account → Grafana**, click **Add Grafana Metric**. Pick a Prometheus source from the list. If there is only one, it is selected automatically.
 3. Choose a suggested measurement directly, or narrow the list with a category and a few words in any order. Only categories matching the source appear. Search accepts friendly names and Prometheus identifiers. Use the arrow keys to browse and Enter to preview, or click a row. Filtering alone keeps the current selection. The companion builds the query, fills in a short title, suggests a unit when known and previews the current value. For multiple series, use **Combine values** to choose an average, maximum, minimum, sum or count.
-4. Click **Save metric** and add the page under **Widgets**. Repeat for up to four pages on the same Grafana instance. Use **Configure** to edit one without affecting the others.
+4. Under **Widgets → Grafana**, use the single repeatable **Grafana Metric** add tile. On the computer it defaults to **New metric** whenever capacity remains. Each click opens an empty independent editor; **Save metric** appends the new page. Cancelling or a failed save adds no page. To restore a removed metric, explicitly choose it from the saved list instead.
+5. Use **Configure** on any active page to edit it independently. Removing a page preserves its saved configuration. Account also has one **Add Grafana Metric** control and shows only configured metrics for individual editing; saving there does not add a page. Existing configurations, including legacy metrics, are retained.
+
+Widget protocol v9 supports the 22 keys `QXYZefjkquwy0123456789`, including numeric keys. Protocol v8 supports `QXYZ`; v7 supports `Q`. Keys are internal identities, never preallocated or numbered cards. Each instance has its own datasource, query, title and unit.
+
+External source additions require a connected source on both desktop and phone. Existing pages can still be removed or reordered while the source is disconnected. Follow **Open Account** to connect; phone users configure connections on the paired computer. Phones can add only saved metric slots and never configure queries or send credentials.
+
+The paired display advertises signed capability `|9` via `X-Meter-Settings-V10-Proof`. Its encrypted widget header starts with available keys and optional display titles (e.g. `@GQX|QLatency|XCPU:`) before the usual sequence and records. Older displays keep their original wire format. Phone settings expose `sources` and `grafanaMetrics` with display titles only (no query, UID, URL or token). Availability expires after two minutes without an update. Previews are simulator examples, not live readings.
 
 **Advanced** is optional. Use it to change the title or unit, supply a custom PromQL expression, or enter a UID manually if discovery is restricted. A unit is a label, not a conversion. Suggestions depend on metric names; a matching name does not guarantee current samples. No dashboard editing rights are needed.
 
@@ -14,9 +21,9 @@
 `src/grafana.mjs` exports `async readGrafana(config)` and `async listGrafana(config)`.
 Requires Node.js 20+; no npm dependencies. Only `url` is required. All supplied
 options must be strings. Optional strings default to empty. Supply both `uid`
-and `query`, or neither, independently for each slot. The flat string contract is
+and `query`, or neither, independently for each slot. The legacy flat string contract is
 `{url, token, uid, query, unit, name, uid2, query2, unit2, name2, uid3, query3, unit3, name3, uid4, query4, unit4, name4}`.
-All four slots share one URL and token. Slots may be skipped. Choose **Account → Add account → Grafana** in the companion.
+The keyed contract is `{url, token, metrics: {Q: {uid, query, unit, name}, "0": {uid, query, unit, name}}}`. All instances share one URL and token. Keys may be omitted; legacy flat configuration remains supported. Choose **Account → Add account → Grafana** in the companion.
 
 Use the Grafana instance base URL, including its self-hosted subpath, for example
 `https://grafana.example.org/monitoring/`. Grafana Cloud uses the stack's Grafana
@@ -54,7 +61,7 @@ The returned object contains successful resources only:
   Alertmanager or the pending rule count. The label is empty. When active alerts have a string severity label, detail is
   `N critical` and note is `N warning` (case-insensitive exact severity values);
   otherwise both are empty. Alert names and annotations are discarded.
-- `Q`, `X`, `Y`, `Z`: slots 1–4, each an independent GET `api/datasources/proxy/uid/UID/api/v1/query?query=EXPRESSION`
+- Each configured metric: independent GET `api/datasources/proxy/uid/UID/api/v1/query?query=EXPRESSION`
   when UID and query are supplied. Requires a successful Prometheus scalar or
   exactly one vector sample with a finite numeric value and timestamp. Empty,
   multiple-series, histogram, NaN and infinite results are unavailable. Aggregate
@@ -83,7 +90,7 @@ Selecting a source reads `api/datasources/proxy/uid/UID/api/v1/label/__name__/va
 subpath, DNS pinning, authentication, timeout and body limits. It returns an array
 of `{uid, name}` for valid Prometheus datasource entries only; it never returns
 upstream URLs or credential fields. Names are discovery choices, not automatic
-tile titles. Set the desired slot `name` explicitly. Transport failures and
+tile titles. Set the desired metric `name` explicitly. Transport failures and
 invalid response envelopes return `[]`; invalid connection configuration throws
 a generic error. Discovery needs datasource read/list permission (for example
 `datasources:read` where granular RBAC is available), in addition to query
@@ -131,9 +138,11 @@ and [Grafana RBAC permissions](https://grafana.com/docs/grafana/latest/administr
 
 Run `node --test test/grafana.test.mjs` with permission to bind a local loopback
 HTTP server. Tests use actual HTTP fixture servers and synthetic credentials,
-covering four slots, sparse slots, datasource discovery, sanitized titles/units,
+covering keyed instances, legacy and sparse configuration, datasource discovery, sanitized titles/units,
 severity summaries, subpaths, query encoding, alert/metric isolation, headers, redirects,
 invalid samples, field bounds, body limits and a stalled response.
+
+The synthetic Playwright suite `test/sources-browser.py` retains v7/v8, phone, no-display and legacy cases and adds a v9 case that creates ten metrics through the same add control, edits one independently, restores a saved instance, and exercises numeric keys.
 
 No live Grafana or Cloud credentials are required by the tests.
 HTTPS/Cloud interoperability and real deployment RBAC remain unverified.

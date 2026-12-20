@@ -112,36 +112,60 @@ async function connect(config) {
   return {base, token, addresses, signal};
 }
 
-/** Read independent Grafana summaries. Failed resources are omitted, never guessed. */
-export async function readGrafana(config = {}, {includeAlerts = true} = {}) {
-  validateConnection(config);
-  const slots = ['', '2', '3', '4'].map((suffix, index) => {
-    const {['uid' + suffix]: uid = '', ['query' + suffix]: query = '',
-      ['unit' + suffix]: unit = '', ['name' + suffix]: name = ''} = config;
+export const metricKeys = 'QXYZefjkquwy0123456789';
+
+// A collection is authoritative once present, so cleared legacy slots stay cleared.
+export function configuredMetrics(config = {}) {
+  let entries;
+  if (config.metrics !== undefined) {
+    if (!config.metrics || typeof config.metrics !== 'object' || Array.isArray(config.metrics)) {
+      throw Error('Invalid Grafana configuration');
+    }
+    entries = Object.entries(config.metrics);
+  } else {
+    entries = ['', '2', '3', '4'].map((suffix, index) => [metricKeys[index],
+      Object.fromEntries(['uid','query','unit','name'].map(f => [f, config[f + suffix] === undefined ? '' : config[f + suffix]]))]);
+  }
+  const result = {};
+  for (const [key, values] of entries) {
+    if (key.length !== 1 || !metricKeys.includes(key) || !values || typeof values !== 'object' || Array.isArray(values) ||
+        Object.keys(values).some(f => !['uid','query','unit','name'].includes(f))) throw Error('Invalid Grafana configuration');
+    const {uid = '', query = '', unit = '', name = ''} = values;
     if ([uid, query, unit, name].some(x => typeof x !== 'string') ||
         (uid && !/^[A-Za-z0-9_-]{1,256}$/.test(uid)) || query.length > 16384 ||
         unit.length > 256 || name.length > 256 || Boolean(uid) !== Boolean(query)) {
       throw Error('Invalid Grafana configuration');
     }
-    return {uid, query, unit, name, key: ['Q', 'X', 'Y', 'Z'][index], index};
-  });
+    if (uid && query) result[key] = {uid, query, unit, name};
+  }
+  return result;
+}
+
+/** Read independent Grafana summaries. Failed resources are omitted, never guessed. */
+export async function readGrafana(config = {}, {includeAlerts = true} = {}) {
+  validateConnection(config);
+  const slots = configuredMetrics(config);
   const connection = await connect(config);
   if (!connection) return {};
   const {base, token, addresses, signal} = connection;
   const clean = value => token ? value.split(token).join('') : value;
   const result = {};
   const read = async (key, path, convert) => {
-    try { result[key] = convert(await getJSON(new URL(path, base), token, addresses, signal)); }
+    try { result[key] = convert(await getJSON(new URL(path, base), token, addresses, AbortSignal.timeout(TIMEOUT))); }
     catch { /* No response bodies, credentials, URLs or server errors escape. */ }
   };
   const tasks = [];
-  if (includeAlerts) tasks.push(read('G', 'api/alertmanager/grafana/api/v2/alerts?active=true&silenced=false&inhibited=false', alerts));
-  for (const {uid, query, unit, name, key, index} of slots) {
-    if (uid && query) tasks.push(read(key,
+  if (includeAlerts) tasks.push(() => read('G', 'api/alertmanager/grafana/api/v2/alerts?active=true&silenced=false&inhibited=false', alerts));
+  for (const [key, {uid, query, unit, name}] of Object.entries(slots)) {
+    if (uid && query) tasks.push(() => read(key,
       `api/datasources/proxy/uid/${encodeURIComponent(uid)}/api/v1/query?${new URLSearchParams({query})}`,
-      data => metric(data, clean(unit), text(clean(name), 20) || `Metric ${index + 1}`)));
+      data => metric(data, clean(unit), text(clean(name), 20) || `Metric ${metricKeys.indexOf(key) + 1}`)));
   }
-  await Promise.all(tasks);
+  // Queue requests rather than starting every configured instance at once.
+  let cursor = 0;
+  await Promise.all(Array.from({length: Math.min(4, tasks.length)}, async () => {
+    while (cursor < tasks.length) await tasks[cursor++]();
+  }));
   return result;
 }
 

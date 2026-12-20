@@ -8,13 +8,13 @@ from PIL import Image, ImageDraw
 sim, output = Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve()
 output.mkdir(parents=True, exist_ok=True)
 env = {**os.environ, 'SDL_VIDEODRIVER': 'dummy'}
-keys = 'EIJLGQUVNOXYZ'
+keys = 'EIJLGQUVNOXYZefjkquwy0123456789'
 for key in keys:
     subprocess.run([str(sim), '--page', 'widget-' + key, '--screenshot', str(output / f'{key}.bmp')],
                    env=env, check=True, stdout=subprocess.DEVNULL)
     Image.open(output / f'{key}.bmp').save(output / f'{key}.png')
 lineup = 'rbpviahmngctoldxFBHRPMCSATzDWK' + keys
-assert len(lineup) == 43
+assert len(lineup) == len(set(lineup)) == 61
 # Load each fixture, then apply the full order, tap through every page and Settings.
 events = []
 tick = 100
@@ -64,4 +64,4 @@ for i, key in enumerate(keys[:10]):
     sheet.paste(Image.open(output / f'{key}.png'), (x,y))
     draw.text((x+20,y+485), f'{key} - simulator fixture', fill='white')
 sheet.save(output / 'sources-lineup.png')
-print('13 source captures and all 43 lineup pages passed; Settings remains last.')
+print(f'{len(keys)} source captures and all {len(lineup)} lineup pages passed; Settings remains last.')
