@@ -34,6 +34,22 @@ Examples from GitHub, Harness and System, with simulator data:
 
 ![Actions, PR health, review requests, contributions, agent status, forecast, activity heatmap and system monitor](assets/companion/widget-gallery.png)
 
+## Accounts and widgets
+
+In **Device settings → Account**, choose **Account hinzufügen**. The desktop picker shows only services you haven't connected. Once connected, each service has its own status and controls. These browser captures use test accounts.
+
+<img src="assets/companion/accounts.png" width="71%" alt="Desktop account picker with all seven services available"> <img src="assets/companion/connected-accounts.png" width="25%" alt="Connected services and four configurable Grafana metric slots">
+
+On the computer, [filter and preview Grafana metrics](GRAFANA.md). On your phone, reorder pages with the arrows or drag handles. [See the full mobile lineup](assets/companion/source-phone.png).
+
+<img src="assets/companion/grafana-editor.png" width="57%" alt="Grafana test instance with the Storage filter and a live preview of Active series"> <img src="assets/companion/mobile-order.png" width="38%" alt="Phone browser showing four chosen widgets and the fixed Settings page">
+
+### Deadlines and cloud costs
+
+<img src="assets/companion/next-deadline.png" width="32%" alt="Trello next deadline in local time"> <img src="assets/companion/azure-cost.png" width="32%" alt="Azure monthly spending in euros"> <img src="assets/companion/aws-cost.png" width="32%" alt="AWS monthly spending in dollars">
+
+The simulator uses sample deadlines and budgets. [Trello](TRELLO.md) uses the companion computer’s time zone. [Cloud cost](CLOUD-COSTS.md) widgets use the provider’s billing currency.
+
 ## Software update
 
 <img src="assets/companion/ota-writing-dark.png" width="240" alt="Firmware transfer at 64 percent with speed and estimated time remaining"> <img src="assets/companion/ota-writing-light.png" width="240" alt="The same transfer in light mode"> <img src="assets/companion/ota-verifying-dark.png" width="240" alt="All bytes written, firmware verification in progress">

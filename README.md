@@ -1,22 +1,14 @@
 # 📟 CodexMeter
 
-Track Codex and Claude Code usage, see which pull requests need your review, and follow GitHub activity on a dedicated desk display.
+CodexMeter puts Codex and Claude Code quotas on a small Wi-Fi desk display. Add the pages you need, from GitHub reviews and running agents to API latency, deadlines and cloud costs.
 
-<img src="docs/assets/companion/parallel.png" width="32%" alt="Remaining Codex and Claude Code quotas and reset times"> <img src="docs/assets/companion/github-reviews-dark.png" width="32%" alt="GitHub pull requests waiting for your review"> <img src="docs/assets/companion/changes-dark.png" width="32%" alt="Lines added and deleted over the last seven days">
+<img src="docs/assets/companion/parallel.png" width="32%" alt="Remaining Codex and Claude Code quotas and reset times"> <img src="docs/assets/companion/github-reviews-dark.png" width="32%" alt="GitHub pull requests waiting for your review"> <img src="docs/assets/companion/active-agents.png" width="32%" alt="Active Hermes agents and requests for input">
+
+<img src="docs/assets/companion/api-latency.png" width="32%" alt="Grafana API latency in milliseconds"> <img src="docs/assets/companion/clockodo-today.png" width="32%" alt="Clockodo hours today and the current task timer"> <img src="docs/assets/companion/azure-cost.png" width="32%" alt="Azure spending in euros against a monthly budget">
 
 *Simulator screenshots with sample data.* [View the full gallery](docs/SCREENSHOTS.md)
 
-## Features
-
-- **Both providers at a glance:** Show Codex and Claude Code together, or use either one on its own. Tap the display for quota windows and reset times.
-- **Choose your display pages:** In [Device settings → Screen lineup](docs/COMPANION-SETUP.md#change-device-settings-in-the-browser), browse 43 widgets grouped by source. Drag or use arrows to reorder. Settings stays last.
-- **[Agents, monitoring and costs](docs/COMPANION-SETUP.md#additional-read-only-sources):** Connect Hermes, Grafana (including self-hosted), Trello, Azure and AWS without registering a client application.
-- **[Read-only Clockodo](docs/COMPANION-SETUP.md#clockodo-widgets):** See today's hours, your week and progress toward your daily target. Connect with an email and API key on the companion computer.
-- **[Read-only GitHub](docs/COMPANION-SETUP.md#github-widgets):** Connect on desktop or phone to include authorized private and organization repositories. Track Actions, PRs, review requests, issues, contributions and releases without changing anything on GitHub.
-- **Local companion:** Runs on Windows, macOS, or Linux and sends quota data over home Wi-Fi. Account credentials stay on the companion computer, which must be awake for fresh readings.
-- **Signed firmware updates:** Check for updates on the display and install them when you confirm.
-
-CodexMeter is an independent project. It shows subscription limits, not API spend.
+Show either quota provider or both together. Tap for reset times, or let the display cycle through your pages. A local companion on Windows, macOS or Linux keeps credentials on your computer and sends readings over Wi-Fi. Keep it awake for fresh data. Signed firmware updates install only when you confirm.
 
 ## Installation
 
@@ -36,12 +28,31 @@ curl -qfsSL --max-time 30 https://raw.githubusercontent.com/marcgriesshaber/Code
 
 Choose **Install the companion service only** or **Set up a new display**. New-display setup flashes the board and clears saved Wi-Fi, pairing, and display settings. See the [installation guide](docs/GETTING-STARTED.md) for platform requirements, recovery, and advanced options.
 
-## Set up your widgets
+## Connect your accounts
 
-In [Device settings](docs/COMPANION-SETUP.md#change-device-settings-in-the-browser), dim the display at night or after a connection loss under **Appearance**. Under **Widgets**, cycle through your chosen pages automatically. All three options run on the display.
+On the companion computer, open **Device settings → Account**. Choose the quota account to display, then select **Account hinzufügen** to see services you haven’t connected yet. Connecting a service doesn't add pages automatically.
 
-On your [phone](docs/assets/companion/github-phone-authenticated.png) or [desktop](docs/assets/companion/github-desktop-authenticated.png), open **Device settings → Screen lineup**. Add a GitHub widget and choose **Connect GitHub**. For the default setup, sign in with `gh auth login` on the computer running the companion, not on your phone.
+<img src="docs/assets/companion/accounts.png" width="100%" alt="Account settings in the desktop browser with the seven optional services and their logos">
 
-[14 GitHub widgets and permissions](docs/GITHUB-WIDGETS.md) · [Harness forecasts and usage history](docs/HARNESS-WIDGETS.md) · [Widget previews](docs/SCREENSHOTS.md#expanded-widget-library)
+| Read-only connection | What you can put on the display |
+| --- | --- |
+| [GitHub](docs/GITHUB-WIDGETS.md) | Pull requests, reviews, issues, Actions and releases, including repositories you have permission to access |
+| [Clockodo](docs/COMPANION-SETUP.md#clockodo-widgets) | Current task, hours today and this week, progress toward your daily target |
+| [AI Agents (Hermes)](docs/AGENTS.md) | Active agents, requests for input, completed tasks and tool calls |
+| [Grafana](docs/GRAFANA.md) | Firing alerts and up to four Prometheus metrics, including on self-hosted Grafana |
+| [Trello](docs/TRELLO.md) | Cards due today and the next deadline in local time |
+| [Azure and AWS](docs/CLOUD-COSTS.md) | Monthly costs and optional budgets. AWS may charge for Cost Explorer requests. |
+
+## Choose what appears on your display
+
+**On your computer**, open **Account → Grafana → Choose metric**. Pick a Prometheus source, filter by category or name, and click a result to preview it. Save the metric without writing PromQL.
+
+**On your phone or computer**, open **Widgets → Add widget**. Choose from 43 widgets, then drag pages or use the arrows to reorder them. Settings stays last. Use **Appearance** for night dimming.
+
+<img src="docs/assets/companion/grafana-editor.png" width="57%" alt="Desktop Grafana picker filtered to Storage and series, with a live value preview"> <img src="docs/assets/companion/mobile-order.png" width="38%" alt="Phone web UI with reorder arrows for quota, agent, Grafana and Trello pages">
+
+*Browser screenshots use sample accounts and a test Grafana instance.* [Connected accounts and more screenshots](docs/SCREENSHOTS.md#accounts-and-widgets) · [Setup and permissions](docs/COMPANION-SETUP.md) · [Usage history](docs/HARNESS-WIDGETS.md)
+
+CodexMeter is an independent project. Codex and Claude Code pages show subscription limits, not API spend.
 
 [Documentation](docs/README.md) · [Releases](https://github.com/marcgriesshaber/CodexUsageDisplay/releases) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [MIT License](LICENSE)
