@@ -47,11 +47,11 @@ const github = d => d?.github && ['off','username','missing','signin','pending',
 const connected = d => ['connected','cached'].includes(github(d)?.state);
 const githubKeys = 'ahvmnpigtdloxc';
 const harnessKeys = 'rbAFBRPSHMCT';
-const expanded = d => [5,6,7,8].includes(d?.widgets);
-const clockKeys = d => [6,7,8].includes(d?.widgets) ? 'DWK' : '';
+const expanded = d => [5,6,7,8,9].includes(d?.widgets);
+const clockKeys = d => [6,7,8,9].includes(d?.widgets) ? 'DWK' : '';
 const sourceGroups = [['agents','AI Agents','EIJL'],['grafana','Grafana','GQ'],['trello','Trello','UV'],['azure','Azure','N'],['aws','AWS','O']];
 const sourceKeys = 'EIJLGQUVNO';
-const widgetKeys = d => expanded(d) ? harnessKeys + (github(d) ? githubKeys : '') + clockKeys(d) + ([7,8].includes(d?.widgets) ? sourceKeys.replace('Q', d.widgets === 8 ? 'QXYZ' : 'Q') : '') + 'z' : github(d) ? 'rbpvi' : 'rb';
+const widgetKeys = d => expanded(d) ? harnessKeys + (github(d) ? githubKeys : '') + clockKeys(d) + ([7,8,9].includes(d?.widgets) ? sourceKeys.replace('Q', metricKeysFor(d)) : '') + 'z' : github(d) ? 'rbpvi' : 'rb';
 const validPages = d => typeof d?.pages === 'string' && d.pages.length > 0 &&
   [...d.pages].every(key => widgetKeys(d).includes(key)) && new Set(d.pages).size === d.pages.length && /[rb]/.test(d.pages);
 const tileNames = {r:'Usage rings', b:'Usage bars', s:'Settings', p:'Pull requests', v:'Review requests', i:'Assigned issues',
@@ -61,7 +61,7 @@ const tileNames = {r:'Usage rings', b:'Usage bars', s:'Settings', p:'Pull reques
   H:'Usage history', M:'Multi-account', C:'Provider comparison', T:'Activity heatmap', z:'System monitor'};
 Object.assign(tileNames,{E:'Active agents',I:'Waiting for input',J:'Completed tasks',L:'Tool activity',G:'Firing alerts',Q:'Prometheus metric',U:'Due today',V:'Next deadline',N:'Azure monthly cost',O:'AWS monthly cost'});
 Object.assign(tileNames,{D:'Today',W:'This week',K:'Daily target'});
-const category = key => 'XYZ'.includes(key) ? 'GRAFANA' : sourceGroups.find(group => group[2].includes(key))?.[1].toUpperCase() || ('DWK'.includes(key) ? 'CLOCKODO' : githubKeys.includes(key) ? 'GITHUB' : key === 'z' || key === 's' ? 'SYSTEM' : 'HARNESS');
+const category = key => metricKeys.includes(key) ? 'GRAFANA' : sourceGroups.find(group => group[2].includes(key))?.[1].toUpperCase() || ('DWK'.includes(key) ? 'CLOCKODO' : githubKeys.includes(key) ? 'GITHUB' : key === 'z' || key === 's' ? 'SYSTEM' : 'HARNESS');
 // Browse the last confirmed layout locally. Previewing never sends a display command.
 let previewLayout = '', previewIndex = 0;
 function previewPage(delta) {
@@ -70,6 +70,7 @@ function previewPage(delta) {
   previewIndex = (previewIndex + delta + count) % count;
   const key = previewLayout[previewIndex];
   el('preview-frame').dataset.key = key;
+  el('preview-frame').dataset.metricTile = String(metricKeys.includes(key));
   el('preview-name').textContent = widgetName(key);
   el('preview-index').textContent = `${previewIndex + 1} / ${count}`;
 }
@@ -107,10 +108,11 @@ let reorderFocus;
 function makeTile(key, index, pages, ready) {
   const fixed = key === 's', hidden = index < 0, name = widgetName(key);
   const card = node('li', 'widget-tile'); card.dataset.key = key;
+  if (metricKeys.includes(key)) card.dataset.metricTile = 'true';
   const preview = node('span','tile-preview'); preview.setAttribute('aria-hidden','true');
   const copy = node('span','tile-copy');
   copy.append(node('span','tile-kicker', fixed ? 'SYSTEM' : hidden ? category(key) : `PAGE ${String(index+1).padStart(2,'0')} · ${category(key)}`), node('strong','tile-title',name), node('span','tile-caption',metricKeys.includes(key) ? tileNotes.Q : tileNotes[key]));
-  const provider = sourceGroups.find(group => group[2].includes('XYZ'.includes(key) ? 'Q' : key));
+  const provider = sourceGroups.find(group => group[2].includes(metricKeys.includes(key) ? 'Q' : key));
   if (provider) copy.firstElementChild.prepend(sourceLogo(provider[0]));
   if ('pvi'.includes(key)) {
     const glyph = el('github-icons').content.querySelector('.github-' + key);
@@ -238,7 +240,7 @@ function renderWidgets(d, ready) {
     }
     el('widget-hidden').replaceChildren();
     const groups = expanded(d) ? [['GitHub',githubKeys],['Harness',harnessKeys],['System','z']] : [['Harness','rb'],['GitHub','pvi']];
-    if ([7,8].includes(d?.widgets)) groups.splice(1,0,...sourceGroups.map(([,label,keys]) => [label,label === 'Grafana' && d.widgets === 8 ? 'GQXYZ' : keys]));
+    if ([7,8,9].includes(d?.widgets)) groups.splice(1,0,...sourceGroups.map(([,label,keys]) => [label,label === 'Grafana' ? 'G'+metricKeysFor(d) : keys]));
     if (clockKeys(d)) groups.splice(1,0,['Clockodo',clockKeys(d)]);
     if (pages) for (const [label,keys] of groups) {
       if (label === 'GitHub' && !github(d)) continue;
@@ -246,7 +248,7 @@ function renderWidgets(d, ready) {
       const container = expanded(d) ? node('details','library-category') : group;
       if (expanded(d)) container.open = false;
       const available = hidden.filter(key => keys.includes(key));
-      const heading = node(expanded(d) ? 'summary' : 'h4','library-group-title',label + (expanded(d) ? ` · ${available.length} available` : ''));
+      const heading = node(expanded(d) ? 'summary' : 'h4','library-group-title',label + (expanded(d) && label !== 'Grafana' ? ` · ${available.length} available` : ''));
       if (label === 'GitHub') {
         heading.classList.add('github-label');
         heading.prepend(document.querySelector('#github-title .github-mark').cloneNode(true));
@@ -264,21 +266,18 @@ function renderWidgets(d, ready) {
           tile.append(node('strong','tile-title','Grafana Metric'));
           const saved = slots.filter(key => grafanaMetrics[key]);
           const choice = node('select',''); choice.setAttribute('aria-label','Saved Grafana metric');
+          const free = slots.find(key=>!grafanaMetrics[key] && !panels.some(panel=>panel.pages?.includes(key)));
+          if (!phone && free) choice.add(new Option('New metric',''));
           for (const key of saved) choice.add(new Option(widgetName(key),key));
           choice.hidden = !saved.length; tile.append(choice);
           const add = node('button','','Add Grafana Metric'); add.type='button';
-          add.disabled = !ready || sourceStates?.grafana !== 'connected' || (phone && !saved.length);
+          add.disabled = !ready || sourceStates?.grafana !== 'connected' || (phone && !saved.length) || (!phone && !free && !saved.length);
           add.onclick = () => {
             if (sourceStates?.grafana !== 'connected') return;
             if (choice.value) void sendAction('pages-'+pages+choice.value);
-            else { metricAddTarget=d.id; void openMetric(slots.find(key=>!grafanaMetrics[key])); }
+            else { metricAddTarget=d.id; void openMetric(free); }
           };
           tile.append(add);
-          const free = slots.find(key=>!grafanaMetrics[key]);
-          if (!phone && saved.length && free) {
-            const configure=node('button','','Configure new metric'); configure.type='button'; configure.disabled=!ready || sourceStates?.grafana !== 'connected';
-            configure.onclick=()=>{ metricAddTarget=d.id; void openMetric(free); }; tile.append(configure);
-          }
           if (phone && !saved.length) tile.append(node('small','','Save a metric on your paired computer first.'));
           list.append(tile);
         }
@@ -628,10 +627,11 @@ el('clockodo-form').onsubmit = e => { e.preventDefault(); changeClockodo(false);
 el('clockodo-off').onclick = () => changeClockodo(true);
 
 // Metric configuration contains no connection credentials and stays in memory only.
-const metricKeys = 'QXYZ';
+const metricKeys = 'QXYZefjkquwy0123456789';
+const metricKeysFor = d => d?.widgets === 9 ? metricKeys : d?.widgets === 8 ? 'QXYZ' : 'Q';
 let metricAddTarget = '';
 let grafanaMetrics = {}, metricKey = '', metricBusy = false, metricSession = 0;
-const widgetName = key => metricKeys.includes(key) ? (grafanaMetrics[key]?.name || grafanaMetrics[key]?.label || `Metric ${metricKeys.indexOf(key)+1}`) : tileNames[key];
+const widgetName = key => metricKeys.includes(key) ? (grafanaMetrics[key]?.name || grafanaMetrics[key]?.label || 'Grafana Metric') : tileNames[key];
 const metricDialog = el('metric-dialog'), metricForm = el('metric-form');
 const metricPresets = {
   up:['Available targets','sum(up)','nodes'],
@@ -642,18 +642,18 @@ const metricPresets = {
 function renderMetricCards() {
   const host = el('grafana-metrics');
   host.hidden = phone || sourceStates?.grafana !== 'connected';
+  host.replaceChildren();
+  const free = [...metricKeys].find(key => !grafanaMetrics[key] && !panels.some(d => d.pages?.includes(key)));
+  const add = node('button','metric-add','Add Grafana Metric'); add.type='button';
+  add.disabled = !free; add.onclick = () => openMetric(free); host.append(add);
   for (const key of metricKeys) {
-    const card = host.querySelector(`[data-metric="${key}"]`);
-    card.querySelector('strong').textContent = widgetName(key);
-    card.querySelector('button').textContent = grafanaMetrics[key] ? 'Configure' : 'Choose metric';
-    card.querySelector('small').textContent = grafanaMetrics[key] ? 'Configured · Prometheus' : key === 'Q' ? 'Start here · choose your first metric' : 'Ready to configure';
+    if (!grafanaMetrics[key]) continue;
+    const card = node('div','metric-card'); card.dataset.metric = key;
+    const copy = node('div',''); copy.append(node('strong','',widgetName(key)),node('small','','Saved · Prometheus'));
+    const button = node('button','','Configure'); button.type = 'button';
+    button.setAttribute('aria-label',`Configure ${widgetName(key)}`);
+    button.onclick = () => openMetric(key); card.append(sourceLogo('grafana'),copy,button); host.append(card);
   }
-}
-for (const key of metricKeys) {
-  const card = node('div','metric-card'); card.dataset.metric = key;
-  const copy = node('div',''); copy.append(node('strong',''),node('small',''));
-  const button = node('button','','Choose metric'); button.type = 'button';
-  button.onclick = () => openMetric(key); card.append(sourceLogo('grafana'),copy,button); el('grafana-metrics').append(card);
 }
 for (const [key,[label]] of Object.entries(metricPresets)) el('metric-preset').add(new Option(label,key));
 function closeMetric() { if (metricBusy) return; metricSession++; metricDialog.close(); metricForm.reset(); metricKey=''; metricAddTarget=''; }
@@ -673,7 +673,7 @@ async function openMetric(key) {
   metricKey=key; const session=++metricSession, saved=grafanaMetrics[key];
   metricForm.reset(); el('metric-advanced').open=false; catalogSequence++; metricCatalog=[]; renderCatalog();
   el('metric-choice').value='';
-  el('metric-title').textContent=`Configure ${widgetName(key)}`;
+  el('metric-title').textContent=saved ? `Configure ${widgetName(key)}` : 'New Grafana Metric';
   for (const field of ['name','uid','query','unit']) el('metric-'+field).value=saved?.[field] || '';
   describeMetric();
   el('metric-datasource').replaceChildren(new Option('Choose a data source',''));
@@ -910,7 +910,7 @@ for (const [id,def] of Object.entries(sourceDefinitions)) {
   manage.onclick=() => openSource(id,true);
   card.append(heading,info,manage);
   if (id==='grafana') {
-    if (!phone) info.textContent='Choose up to four metrics, then add them to your display under Widgets.';
+    if (!phone) info.textContent='Add independent metrics here, then add saved metrics to your display under Widgets.';
     card.insertBefore(el('grafana-metrics'),manage);
   }
   el('sources-settings').append(card);

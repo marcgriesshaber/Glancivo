@@ -1,4 +1,4 @@
-"""Synthetic source setup and v7/v8 metric editor and lineup checks; never contacts a provider."""
+"""Synthetic source setup and v7/v8/v9 metric editor and lineup checks; never contacts a provider."""
 from pathlib import Path
 from urllib.parse import urlsplit, parse_qs
 import os
@@ -19,8 +19,8 @@ configs = {
 }
 
 
-def run(browser, phone=False, no_display=False, legacy=False, v8=False):
-    device = dict(id='fixture', address='192.0.2.10', widgets=6 if legacy else 8 if v8 else 7,
+def run(browser, phone=False, no_display=False, legacy=False, v8=False, v9=False):
+    device = dict(id='fixture', address='192.0.2.10', widgets=6 if legacy else 9 if v9 else 8 if v8 else 7,
                   pages='rb', online=True, pending=False, flags=65, brightness=75,
                   bindings='np0', count=1, index=1, github={'state': 'connected'})
     states = dict.fromkeys(ids, 'connected' if phone else 'off')
@@ -74,7 +74,7 @@ def run(browser, phone=False, no_display=False, legacy=False, v8=False):
                 if action == 'catalog':
                     assert payload == {'id': 'grafana', 'action': 'catalog', 'metric': {'uid': 'prometheus'}}
                     return r.fulfill(json={'metrics': ['up', 'node_memory_MemAvailable_bytes', 'http_requests_total', 'custom_queue_depth']})
-                assert payload['key'] in 'QXYZ'
+                assert payload['key'] in 'QXYZefjkquwy0123456789'
                 if action == 'clear':
                     assert set(payload) == {'id', 'action', 'key'}
                     metrics.pop(payload['key'], None)
@@ -214,9 +214,12 @@ def run(browser, phone=False, no_display=False, legacy=False, v8=False):
             metrics.clear()
             page.reload()
             page.click('a[href="#account"]')
-        # The account editor works with no paired display, for all four instances.
+        # Account uses one add control and only creates cards after configuration.
+        expect(page.locator('#grafana-metrics > .metric-add')).to_have_count(1)
+        expect(page.locator('#grafana-metrics [data-metric]')).to_have_count(0)
+        # Preserve discovery, failures and legacy configuration coverage for QXYZ.
         for index, key in enumerate('QXYZ', 1):
-            page.locator(f'[data-metric="{key}"] button').click()
+            page.locator('#grafana-metrics > .metric-add').click()
             expect(page.locator('#metric-dialog')).to_be_visible()
             expect(page.locator('#metric-datasource option')).to_have_count(2)
             expect(page.locator('#metric-datasource')).to_have_value('prometheus')
@@ -283,7 +286,7 @@ def run(browser, phone=False, no_display=False, legacy=False, v8=False):
         expect(page.locator('#metric-feedback')).to_have_text('Metric cleared.')
         assert 'Z' not in metrics
         page.click('#metric-back')
-        expect(page.locator('[data-metric="Z"] strong')).to_have_text('Metric 4')
+        expect(page.locator('[data-metric="Z"]')).to_have_count(0)
         page.locator('[data-metric="Y"] button').click()
         expect(page.locator('#metric-query')).to_have_value('sum(up) + 3')
         page.locator('#metric-advanced summary').click()
@@ -312,6 +315,82 @@ def run(browser, phone=False, no_display=False, legacy=False, v8=False):
         page.evaluate("location.hash='widgets'")
         expect(page.locator('#source-dialog')).to_be_hidden()
         empty()
+
+    if v9:
+        # Repeat the very same add tile ten times, including numeric instance keys.
+        metrics.clear()
+        device['pages'] = 'rb'
+        states['grafana'] = 'connected'
+        page.goto('http://meter.invalid/settings#widgets')
+        page.reload()
+        added = 'QXYZefjkqu'
+        for index, key in enumerate(added):
+            page.click('#widget-add')
+            group = page.locator('.library-category').filter(has=page.locator('ul[aria-label="Grafana widgets"]'))
+            group.locator('summary').click()
+            expect(group.locator('.metric-add')).to_have_count(1)
+            group.get_by_role('button', name='Add Grafana Metric', exact=True).click()
+            expect(page.locator('#metric-name')).to_have_value('')
+            expect(page.locator('#metric-query')).to_have_value('')
+            page.locator('.metric-option', has_text='Available targets').click()
+            page.locator('#metric-advanced summary').click()
+            page.fill('#metric-name', f'Independent {index}')
+            page.fill('#metric-query', f'sum(up) + {index}')
+            page.click('#metric-save')
+            expect(page.locator('#metric-feedback')).to_have_text('Metric saved.')
+            expect(page.locator('#widgets-state')).to_contain_text('Layout saved')
+            page.click('#metric-back')
+            assert device['pages'] == 'rb' + added[:index+1]
+        original = {key: dict(value) for key, value in metrics.items()}
+        page.locator('#widget-order [data-key="e"] .metric-configure').click()
+        page.locator('#metric-advanced summary').click()
+        page.fill('#metric-query', 'max(up) + 99')
+        page.click('#metric-save')
+        expect(page.locator('#metric-feedback')).to_have_text('Metric saved.')
+        page.click('#metric-back')
+        assert metrics['e']['query'] == 'max(up) + 99'
+        assert all(metrics[key] == value for key, value in original.items() if key != 'e')
+        page.get_by_role('button', name='Remove Independent 4', exact=True).click()
+        expect(page.locator('#widgets-state')).to_contain_text('Layout saved')
+        assert 'e' in metrics and 'e' not in device['pages']
+        page.click('#widget-add')
+        group.locator('summary').click()
+        expect(group.locator('select')).to_have_value('')
+        group.locator('select').select_option('e')
+        group.get_by_role('button', name='Add Grafana Metric', exact=True).click()
+        expect(page.locator('#widgets-state')).to_contain_text('Layout saved')
+        # All remaining keys, including digits, use the same keyed APIs and preview.
+        for key in 'wy0123456789':
+            metrics[key] = dict(uid='prometheus', name='Numeric '+key, query='sum(up)', unit='nodes')
+        device['pages'] += '0123456789'
+        page.reload()
+        expect(page.locator('#widget-order [data-key="0"] .tile-title')).to_have_text('Numeric 0')
+        page.locator('#widget-order [data-key="0"] .metric-configure').click()
+        page.click('#metric-preview')
+        expect(page.locator('#metric-value')).to_have_text('42.5')
+        assert posts[-1]['key'] == '0'
+        page.click('#metric-save')
+        expect(page.locator('#metric-feedback')).to_have_text('Metric saved.')
+        page.click('#metric-back')
+        page.get_by_role('button', name='Remove Numeric 0', exact=True).click()
+        expect(page.locator('#widgets-state')).to_contain_text('Layout saved')
+        assert '0' not in device['pages'] and '0' in metrics
+        page.click('#widget-add')
+        group.locator('summary').click()
+        group.locator('select').select_option('0')
+        group.get_by_role('button', name='Add Grafana Metric', exact=True).click()
+        expect(page.locator('#widgets-state')).to_contain_text('Layout saved')
+        assert device['pages'].endswith('0')
+        for _ in range(len(device['pages'])):
+            if page.locator('#preview-frame').get_attribute('data-key') == '0':
+                break
+            page.click('#preview-next')
+        expect(page.locator('#preview-name')).to_have_text('Numeric 0')
+        expect(page.locator('#preview-frame')).to_have_attribute('data-metric-tile', 'true')
+        shot('v9-ten-metrics')
+        assert not errors, errors
+        page.close()
+        return
 
     if not legacy and not no_display:
         page.click('a[href="#widgets"]')
@@ -408,7 +487,8 @@ with sync_playwright() as p:
     run(browser, phone=True)
     run(browser, no_display=True)
     run(browser, legacy=True)
+    run(browser, v9=True)
     run(browser, v8=True)
     run(browser, phone=True, v8=True)
     browser.close()
-    print('Source dialogs, phone readback, no-display setup, legacy compatibility and v7/v8 metric editor and lineup passed')
+    print('Source dialogs, phone readback, no-display setup, legacy compatibility and v7/v8/v9 metric editor and lineup passed')

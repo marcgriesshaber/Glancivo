@@ -194,7 +194,7 @@ static void report_settings(esp_http_client_handle_t client, const char *nonce)
     if (esp_lv_adapter_lock(100) != ESP_OK) return;
     int n = meter_ui_remote_state(report + 17, sizeof(report) - 17, acknowledged, accepted);
     int extra = 0;
-    if (n > 0 && n < 180) extra = meter_github_request(report + 17 + n, sizeof(report) - 17 - n);
+    if (n > 0 && (size_t)n < sizeof(report) - 17) extra = meter_github_request(report + 17 + n, sizeof(report) - 17 - n);
     char active = meter_widget_active();
     int automation_n = meter_ui_automation_state(automation, sizeof(automation));
     esp_lv_adapter_unlock();
@@ -223,12 +223,10 @@ static void report_settings(esp_http_client_handle_t client, const char *nonce)
                 if (settings_mac("report", nonce, report, proof)) {
                     esp_http_client_set_header(client, "X-Meter-Settings-V9-Proof", proof);
                 }
-#if CONFIG_METER_PHONE_SETTINGS
                 report[end + 1] = '9';
                 if (settings_mac("report", nonce, report, proof)) {
                     esp_http_client_set_header(client, "X-Meter-Settings-V10-Proof", proof);
                 }
-#endif
             }
         }
         report[v5_end] = 0;
@@ -294,12 +292,12 @@ static void receive_settings(http_buffer_t *buffer, const char *nonce)
         if (meter_github_parse(buffer->github, &sequence, &view) && esp_lv_adapter_lock(100) == ESP_OK) {
             meter_github_receive(sequence, &view);
             char *widgets = buffer->widgets;
-#if CONFIG_METER_PHONE_SETTINGS
             char *separator = widgets_ok && *widgets == '@' ? strchr(widgets, ':') : NULL;
             if (separator) *separator = 0;
+#if CONFIG_METER_PHONE_SETTINGS
             meter_phone_sources_receive(separator ? widgets + 1 : NULL);
-            if (separator) widgets = separator + 1;
 #endif
+            if (separator) widgets = separator + 1;
             if (widgets_ok) meter_widgets_receive(widgets);
             esp_lv_adapter_unlock();
         }

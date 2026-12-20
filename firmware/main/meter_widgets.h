@@ -12,7 +12,7 @@ bool meter_widgets_receive(char *text);
 
 static inline bool meter_widget_parse(char *record, meter_widget_data_t *out)
 {
-    if (!record[0] || !strchr(METER_WIDGET_KEYS, record[0]) || record[1] != '|' ||
+    if (!record || !out || strlen(record) < 4 || !strchr(METER_WIDGET_KEYS, record[0]) || record[1] != '|' ||
         (record[2] != '0' && record[2] != '1') || record[3] != '|') return false;
     out->stale = record[2] == '1';
     char *fields[] = {out->value, out->label, out->detail, out->note, out->chart};

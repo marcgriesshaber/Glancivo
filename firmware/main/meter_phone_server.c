@@ -46,24 +46,39 @@ static const char *notice = "Open phone settings to start.";
 static int64_t seconds(void) { return esp_timer_get_time() / 1000000; }
 /* Availability is independent of which pages the companion rendered. Expire
  * it after missed polls so an unreachable companion cannot authorize additions. */
-#define SOURCE_KEYS "EIJLGQXYZUVNO"
+#define SOURCE_KEYS "EIJLGUVNO" METER_GRAFANA_METRIC_KEYS
 static char source_keys[sizeof(SOURCE_KEYS)];
+typedef char metric_names_t[sizeof(METER_GRAFANA_METRIC_KEYS)-1][21];
+static metric_names_t metric_names;
 static int64_t source_deadline;
-void meter_phone_sources_receive(const char *keys)
+void meter_phone_sources_receive(const char *catalog)
 {
-    bool valid = keys && strlen(keys) < sizeof(source_keys);
-    if (valid) for (const char *p = keys; *p; ++p)
-        if (!strchr(SOURCE_KEYS, *p) || strchr(p + 1, *p)) valid = false;
-    portENTER_CRITICAL(&lock);
-    snprintf(source_keys, sizeof(source_keys), "%s", valid ? keys : "");
-    source_deadline = valid ? seconds() + 120 : 0;
-    portEXIT_CRITICAL(&lock);
+    // Both receive and snapshot run under the UI lock. Fail closed on malformed input.
+    source_deadline = 0;
+    if (!catalog) return;
+    size_t n = strcspn(catalog, "|");
+    if (n >= sizeof(source_keys)) return;
+    memcpy(source_keys, catalog, n);
+    source_keys[n] = 0;
+    for (const char *p = source_keys; *p; ++p)
+        if (!strchr(SOURCE_KEYS, *p) || strchr(p + 1, *p)) return;
+    memset(metric_names, 0, sizeof(metric_names));
+    const char *ids = METER_GRAFANA_METRIC_KEYS;
+    for (const char *p = catalog + n; *p; ) {
+        ++p;
+        const char *id = strchr(ids, *p);
+        if (!*p || !id || !strchr(source_keys, *p)) return;
+        ++p;
+        size_t len = strcspn(p, "|");
+        if (!len || len > 20 || metric_names[id-ids][0]) return;
+        memcpy(metric_names[id-ids], p, len);
+        p += len;
+    }
+    source_deadline = seconds() + 120;
 }
 static void sources_snapshot(char out[METER_ORDER_SIZE])
 {
-    portENTER_CRITICAL(&lock);
     snprintf(out, METER_ORDER_SIZE, "%s", seconds() < source_deadline ? source_keys : "");
-    portEXIT_CRITICAL(&lock);
 }
 static bool layout_action(const char *action, const char *current, const char *keys,
                           const meter_github_t *gh)
@@ -302,7 +317,7 @@ static esp_err_t settings(httpd_req_t *r, const uint8_t session[32])
         return deny(r);
     }
     bool ok = true;
-    char report[200], automation[48];
+    char report[128 + METER_ORDER_SIZE], automation[48];
     int av[10];
     int an = meter_ui_automation_state(automation, sizeof(automation));
     bool automation_ok = an > 0 && (size_t)an < sizeof(automation) &&
@@ -310,9 +325,10 @@ static esp_err_t settings(httpd_req_t *r, const uint8_t session[32])
     meter_github_t gh = {0};
     int n = -1;
     char keys[METER_ORDER_SIZE];
+    metric_names_t names;
     sources_snapshot(keys);
     if (r->method == HTTP_POST) {
-        char query[96], id[12], action[64];
+        char query[64 + METER_ORDER_SIZE], id[12], action[6 + METER_ORDER_SIZE];
         ok = httpd_req_get_url_query_str(r, query, sizeof(query)) == ESP_OK &&
              httpd_query_key_value(query, "id", id, sizeof(id)) == ESP_OK && !strcmp(id, "local") &&
              httpd_query_key_value(query, "action", action, sizeof(action)) == ESP_OK &&
@@ -321,6 +337,7 @@ static esp_err_t settings(httpd_req_t *r, const uint8_t session[32])
     } else {
         n = meter_ui_remote_state(report, sizeof(report), "-", true);
         gh = *meter_github_view();
+        memcpy(names, metric_names, sizeof(names));
     }
     esp_lv_adapter_unlock();
     if (!ok) {
@@ -374,20 +391,20 @@ static esp_err_t settings(httpd_req_t *r, const uint8_t session[32])
     cJSON *metrics = cJSON_AddObjectToObject(root, "grafanaMetrics");
     if (!sources || !metrics) { cJSON_Delete(root); cJSON_Delete(d); return ESP_ERR_NO_MEM; }
     const char *ids[] = {"agents", "grafana", "trello", "azure", "aws"};
-    const char *groups[] = {"EIJL", "GQXYZ", "UV", "N", "O"};
+    const char *groups[] = {"EIJL", "G" METER_GRAFANA_METRIC_KEYS, "UV", "N", "O"};
     for (unsigned i = 0; i < 5; ++i)
         cJSON_AddStringToObject(sources, ids[i], strpbrk(keys, groups[i]) ? "connected" : "off");
-    for (unsigned i = 0; i < 4; ++i) {
-        char key[2] = {"QXYZ"[i], 0}, label[16];
+    for (unsigned i = 0; METER_GRAFANA_METRIC_KEYS[i]; ++i) {
+        char key[2] = {METER_GRAFANA_METRIC_KEYS[i], 0};
         if (!strchr(keys, key[0])) continue;
         cJSON *metric = cJSON_AddObjectToObject(metrics, key);
         if (!metric) { cJSON_Delete(root); cJSON_Delete(d); return ESP_ERR_NO_MEM; }
-        snprintf(label, sizeof(label), "Metric %u", i + 1);
-        cJSON_AddStringToObject(metric, "name", label);
+        if (!names[i][0]) snprintf(names[i], sizeof(names[i]), "Metric %u", i + 1);
+        cJSON_AddStringToObject(metric, "name", names[i]);
     }
     cJSON_AddItemToArray(devices, d);
     cJSON_AddStringToObject(d, "id", "local");
-    if (pages) cJSON_AddNumberToObject(d, "widgets", 8);
+    if (pages) cJSON_AddNumberToObject(d, "widgets", 9);
     if (*gh.state || (pages && strpbrk(pages, "pvi" METER_GITHUB_EXTRA))) {
         cJSON *account = cJSON_AddObjectToObject(d, "github");
         if (!account) { cJSON_Delete(root); return ESP_ERR_NO_MEM; }

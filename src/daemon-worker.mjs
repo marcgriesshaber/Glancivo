@@ -374,7 +374,7 @@ const panels = displaySettings(identity.pairingToken, Date.now, github, (g, page
       try { Object.assign(result,read()); } catch { /* Missing tiles render as unavailable. */ }
     }
     return result;
-  }, sources.availableKeys);
+  }, sources.availableKeys, sources.metrics);
 const server = http.createServer(async (request, response) => {
   let url;
   try {

@@ -295,9 +295,8 @@ static void load_display_settings(void)
         prefs = meter_display_preferences_decode(value);
         uint8_t record[METER_RECORD_SIZE] = {0};
         size_t len = sizeof(record);
-        // Preserve both previous fixed-size lineup records.
-        if (nvs_get_blob(handle, DISPLAY_LINEUP, record, &len) == ESP_OK &&
-            (len == sizeof(record) || len == 30 || len == 33))
+        // The decoder accepts all historical fixed-size lineup records.
+        if (nvs_get_blob(handle, DISPLAY_LINEUP, record, &len) == ESP_OK)
             (void)meter_record_read_sized(record, len, &prefs);
         if (nvs_get_str(handle, KEY_BINDINGS, map, &size) != ESP_OK) map[0] = 0;
         nvs_close(handle);

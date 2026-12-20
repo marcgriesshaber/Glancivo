@@ -359,16 +359,39 @@ int main(int argc, char **argv)
     CHECK(strstr(list.response, "\"automation\":{\"enabled\":true,\"start\":1320,\"end\":420,\"cap\":20,\"zone\":0,\"seconds\":15,\"clock\":true,\"active\":false,\"minutes\":0,\"offlineCap\":10}"));
     CHECK(strstr(list.response, "\"sources\":{\"agents\":\"off\""));
     CHECK(strstr(list.response, "\"grafanaMetrics\":{}"));
-    meter_phone_sources_receive("EQXZUVNO");
+    meter_phone_sources_receive("EQXZUVNO|QLatency|XCPU load");
     char available[METER_ORDER_SIZE];
     sources_snapshot(available);
     CHECK(!strcmp(available, "EQXZUVNO"));
     httpd_req_t catalog = request("/api/display-settings", HTTP_GET, session, NULL, NULL);
     CHECK(strstr(catalog.response, "\"grafana\":\"connected\""));
-    CHECK(strstr(catalog.response, "\"Q\":{\"name\":\"Metric 1\"}"));
-    CHECK(strstr(catalog.response, "\"X\":{\"name\":\"Metric 2\"}"));
+    CHECK(strstr(catalog.response, "\"Q\":{\"name\":\"Latency\"}"));
+    CHECK(strstr(catalog.response, "\"X\":{\"name\":\"CPU load\"}"));
     CHECK(!strstr(catalog.response, "query"));
     CHECK(!strstr(catalog.response, "uid"));
+    CHECK(strstr(catalog.response, "\"widgets\":9"));
+    meter_phone_sources_receive(METER_GRAFANA_METRIC_KEYS);
+    catalog = request("/api/display-settings", HTTP_GET, session, NULL, NULL);
+    for (unsigned i = 0; METER_GRAFANA_METRIC_KEYS[i]; ++i) {
+        char expected[64];
+        snprintf(expected, sizeof(expected), "\"%c\":{\"name\":\"Metric %u\"}", METER_GRAFANA_METRIC_KEYS[i], i+1);
+        CHECK(strstr(catalog.response, expected));
+    }
+    int saved_actions = actions;
+    httpd_req_t many = request("/api/display-settings?id=local&action=pages-r" METER_GRAFANA_METRIC_KEYS,
+                              HTTP_POST, session, NULL, NULL);
+    CHECK(!strcmp(many.response, "{}"));
+    CHECK(!strcmp(layout, "r" METER_GRAFANA_METRIC_KEYS));
+    layout = "rbpvi" METER_WIDGET_KEYS;
+    many = request("/api/display-settings?id=local&action=pages-rbpvi" METER_WIDGET_KEYS,
+                   HTTP_POST, session, NULL, NULL);
+    CHECK(!strcmp(many.response, "{}"));
+    CHECK(!strcmp(layout, "rbpvi" METER_WIDGET_KEYS));
+    catalog = request("/api/display-settings", HTTP_GET, session, NULL, NULL);
+    CHECK(strstr(catalog.response, "\"pages\":\"rbpvi" METER_WIDGET_KEYS "\""));
+    layout = "rb";
+    actions = saved_actions;
+    meter_phone_sources_receive("EQXZUVNO");
     meter_github_t off = {0};
     const char *report = "rbQ";
     CHECK(layout_action("pages-bQr", report, "", &off));
@@ -381,7 +404,7 @@ int main(int argc, char **argv)
     CHECK(!layout_action("pages-rp", report, available, &off));
     snprintf(off.state, sizeof(off.state), "connected");
     CHECK(layout_action("pages-rp", report, available, &off));
-    const char *bad_keys[] = {NULL, "QQ", "rQ", "Q?", "Q X"};
+    const char *bad_keys[] = {NULL, "QQ", "rQ", "Q?", "Q X", "Q|", "Q|XCPU", "Q|QCPU|QCPU", "Q|Q123456789012345678901"};
     for (unsigned i = 0; i < sizeof(bad_keys)/sizeof(*bad_keys); ++i) {
         meter_phone_sources_receive(bad_keys[i]);
         sources_snapshot(available);
