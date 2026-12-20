@@ -6,7 +6,7 @@
 
 // Positions are stable page IDs. Settings is implicit, never user-supplied.
 #define METER_GITHUB_EXTRA "ahmngctoldx"
-#define METER_WIDGET_KEYS METER_GITHUB_EXTRA "FBHRPMCSATzDWK"
+#define METER_WIDGET_KEYS METER_GITHUB_EXTRA "FBHRPMCSATzDWKEIJLGQUVNO"
 #define METER_PAGE_KEYS "rbspvi" METER_WIDGET_KEYS
 #define METER_ORDER_SIZE (sizeof(METER_PAGE_KEYS) - 1)
 
@@ -112,6 +112,15 @@ static inline bool meter_record_read(const uint8_t record[METER_RECORD_SIZE], me
     *out = meter_display_preferences_decode(record[0] | (record[1] << 8));
     strcpy(out->order, order);
     return true;
+}
+// Read historical fixed-size blobs without changing stable page IDs.
+static inline bool meter_record_read_sized(const uint8_t *record, size_t size, meter_display_preferences_t *out)
+{
+    if (size != 30 && size != 33 && size != METER_RECORD_SIZE) return false;
+    if (record[size-1]) return false;
+    uint8_t padded[METER_RECORD_SIZE] = {0};
+    memcpy(padded, record, size);
+    return meter_record_read(padded, out);
 }
 // Settings is always the last page (2); overview=0, details=1.
 static inline uint8_t meter_display_page(uint16_t pages, unsigned index)

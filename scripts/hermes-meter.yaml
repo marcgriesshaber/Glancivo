@@ -1,0 +1,3 @@
+name: hermes-meter
+version: "1.0.0"
+description: Read-only aggregate status for CodexMeter

@@ -333,7 +333,7 @@ static esp_err_t settings(httpd_req_t *r, const uint8_t session[32])
     }
     cJSON_AddItemToArray(devices, d);
     cJSON_AddStringToObject(d, "id", "local");
-    if (pages) cJSON_AddNumberToObject(d, "widgets", 6);
+    if (pages) cJSON_AddNumberToObject(d, "widgets", 7);
     if (*gh.state || (pages && strpbrk(pages, "pvi" METER_GITHUB_EXTRA))) {
         cJSON *account = cJSON_AddObjectToObject(d, "github");
         if (!account) { cJSON_Delete(root); return ESP_ERR_NO_MEM; }

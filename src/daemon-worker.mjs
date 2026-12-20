@@ -4,6 +4,7 @@ import { displaySettings } from './display-settings.mjs';
 import { companionStatus } from './companion-status.mjs';
 import { createGitHub } from './github.mjs';
 import { createClockodo } from './clockodo.mjs';
+import { createSources } from './sources.mjs';
 import { createGitHubWidgets } from './github-widgets.mjs';
 import { createHarnessWidgets } from './harness-widgets.mjs';
 import { createSystemMonitor } from './system-monitor.mjs';
@@ -352,6 +353,7 @@ async function sendStatic(response, fileName, contentType) {
 
 const gitTiles = createGitHubWidgets();
 const clockodo = createClockodo({path:path.join(stateDirectory,'clockodo.json')});
+const sources = createSources({stateDirectory});
 const harness = createHarnessWidgets({stateDirectory});
 const monitor = createSystemMonitor();
 const github = createGitHub({path: path.join(stateDirectory, 'github.json')});
@@ -367,6 +369,7 @@ const panels = displaySettings(identity.pairingToken, Date.now, github, (g, page
       () => /[AFBRPSHMCT]/.test(pages) ? harness.snapshot({accounts:state.accounts,snapshot:state.snapshot,claude:currentClaude(claude)},pages) : {},
       () => pages.includes('z') ? {z:monitor.snapshot()} : {},
       () => clockodo.snapshot(pages),
+      () => sources.snapshot(pages),
     ]) {
       try { Object.assign(result,read()); } catch { /* Missing tiles render as unavailable. */ }
     }
@@ -405,7 +408,7 @@ const server = http.createServer(async (request, response) => {
     return;
   }
 
-  if (['/api/display-settings','/api/companion/check','/api/clockodo','/api/github'].includes(url.pathname) && request.method === 'POST') {
+  if (['/api/display-settings','/api/companion/check','/api/clockodo','/api/github','/api/sources'].includes(url.pathname) && request.method === 'POST') {
     // Buttons submit same-origin requests. A site on another loopback port is not the dashboard.
     if (!isTrustedLocalRequest || request.headers.origin !== `http://${request.headers.host}` ||
         request.headers['x-meter-dashboard'] !== '1') return sendLocalOnly(response);
@@ -414,6 +417,16 @@ const server = http.createServer(async (request, response) => {
       if (!['gh-connect','gh-off'].includes(action) || !github.action(action)) return sendJson(response,400,{});
       gitTiles.snapshot('', '', undefined);
       return sendJson(response,202,{accepted:true});
+    }
+    if (url.pathname === '/api/sources') {
+      if (url.search || request.headers['content-type'] !== 'application/json' ||
+          !(Number(request.headers['content-length']) <= 16384)) return sendJson(response,400,{});
+      try {
+        let body = '';
+        for await (const chunk of request.setEncoding('utf8')) body += chunk;
+        if (!await sources.change(JSON.parse(body))) return sendJson(response,422,{});
+        return sendJson(response,200,{sources:sources.status()});
+      } catch { return sendJson(response,400,{}); }
     }
     if (url.pathname === '/api/clockodo') {
       if (url.search || request.headers['content-type'] !== 'application/json' ||
@@ -464,8 +477,10 @@ const server = http.createServer(async (request, response) => {
       if (release) companion.observe(release);
       const reportHeader = ['x-meter-settings-v6','x-meter-settings-v5','x-meter-settings-v4','x-meter-settings-v3','x-meter-settings-v2','x-meter-settings'].find(name => Object.hasOwn(request.headers,name));
       const v7 = reportHeader === 'x-meter-settings-v6' && request.headers['x-meter-settings-v7-proof'];
-      panelHeaders = panels.report(nonce, v7 ? request.headers[reportHeader]+'|6' : request.headers[reportHeader],
-        v7 || request.headers[`${reportHeader}-proof`], remoteAddress, release);
+      const v8 = reportHeader === 'x-meter-settings-v6' && request.headers['x-meter-settings-v8-proof'];
+      const suffix = v8 ? '|7' : v7 ? '|6' : '';
+      panelHeaders = panels.report(nonce, suffix ? request.headers[reportHeader]+suffix : request.headers[reportHeader],
+        v8 || v7 || request.headers[`${reportHeader}-proof`], remoteAddress, release);
       wifiTransportState.lastAuthenticatedAt = new Date().toISOString();
       wifiTransportState.lastAuthenticatedRemoteAddress = remoteAddress;
       authenticatedWifiPeers.delete(remoteAddress);
@@ -567,7 +582,7 @@ const server = http.createServer(async (request, response) => {
 
   if (url.pathname === '/api/display-settings') {
     const {state,login,code,authenticated} = github.snapshot();
-    return sendJson(response,200,{devices:panels.list(),companion:companion.snapshot(),clockodo:clockodo.status(),github:{state,login,code,authenticated}});
+    return sendJson(response,200,{devices:panels.list(),companion:companion.snapshot(),sources:sources.status(),clockodo:clockodo.status(),github:{state,login,code,authenticated}});
   }
   if (url.pathname === '/tiles.webp') {
     if (request.headers['transfer-encoding'] || Number(request.headers['content-length'] || 0) !== 0) {

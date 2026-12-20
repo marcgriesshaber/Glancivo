@@ -763,3 +763,41 @@ footer {
 .preferences .settings .automation-footer button { flex-shrink:0; background:var(--solid); color:var(--on-solid); }
 .settings .automation :disabled { opacity:.5; cursor:not-allowed; }
 @media(max-width:600px) { .settings .automation-grid { grid-template-columns:minmax(0,1fr); gap:14px; } .settings .automation-footer { align-items:stretch; flex-direction:column; } .settings .automation-footer button { width:100%; } }
+
+/* Source connections share the desktop picker and phone readback. */
+.settings .source-logo { display:inline-flex; align-items:center; justify-content:center; width:32px !important; height:32px !important; flex:none; border-radius:9px; background:var(--wash); color:var(--accent); }
+.settings .source-logo svg { width:24px; height:24px; }
+.settings .source-grafana { color:#f5a454; }
+.settings .source-trello { color:#70b9ff; }
+.settings .source-azure { color:#66c9ef; }
+.settings .source-aws { color:#efb362; }
+.settings .source-heading,.settings .source-heading h2 { display:flex; align-items:center; gap:12px; }
+.settings .source-heading { justify-content:space-between; flex-wrap:wrap; }
+.settings .source-heading h2 { margin:0; }
+.settings .source-card p { font-size:.88rem; line-height:1.6; }
+.settings #source-dialog { box-sizing:border-box; width:min(520px,calc(100vw - 24px)); max-height:90dvh; padding:24px; overflow:auto; border:1px solid var(--line); border-radius:22px; background:var(--inset); color:var(--ink); box-shadow:0 20px 70px #0004; }
+.settings #source-help { font-size:.9rem; line-height:1.6; }
+.settings #source-fields { display:grid; gap:14px; }
+.settings #source-fields label { display:grid; gap:7px; font-size:.88rem; font-weight:600; }
+.preferences .settings #source-fields :is(input,textarea) { box-sizing:border-box; width:100%; min-width:0; padding:12px; border:1px solid var(--line); border-radius:10px; background:var(--wash); color:var(--ink); font:inherit; }
+.settings #source-fields textarea { resize:vertical; }
+.settings .source-dialog-actions { display:flex; justify-content:flex-end; gap:12px; margin-top:18px; }
+.preferences .settings #source-save { background:var(--solid); color:var(--on-solid); }
+.settings #source-feedback { font-size:.88rem; color:var(--accent); }
+.settings [data-key="E"] { --source-col:3; }
+.settings [data-key="I"] { --source-col:4; }
+.settings [data-key="J"] { --source-col:5; }
+.settings [data-key="L"] { --source-col:6; }
+.settings [data-key="G"] { --source-col:7; }
+.settings [data-key="Q"] { --source-col:8; }
+.settings [data-key="U"] { --source-col:9; }
+.settings [data-key="V"] { --source-col:10; }
+.settings [data-key="N"] { --source-col:11; }
+.settings [data-key="O"] { --source-col:12; }
+.settings :is([data-key="E"],[data-key="I"],[data-key="J"],[data-key="L"],[data-key="G"],[data-key="Q"],[data-key="U"],[data-key="V"],[data-key="N"],[data-key="O"]) > .tile-preview {
+  background-position:calc(var(--source-col) * 100% / 27) var(--source-row,66.666667%);
+}
+[data-theme=light] .settings { --source-row:100%; }
+.settings #provider-icons { flex-wrap:wrap; }
+
+.settings #provider-icons .source-logo:not([hidden]) { display:inline-flex; }

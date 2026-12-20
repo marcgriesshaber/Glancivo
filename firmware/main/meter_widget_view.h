@@ -22,6 +22,16 @@ typedef struct {
 } widget_design_t;
 
 static const widget_design_t widget_designs[] = {
+    {'E', "Active agents", LV_SYMBOL_PLAY, "AGENT FLEET / RUNNING", 0xA78BFA, WV_COLUMNS},
+    {'I', "Waiting for input", LV_SYMBOL_PAUSE, "INPUT & APPROVAL QUEUE", 0xFBBF24, WV_PULSE},
+    {'J', "Completed tasks", LV_SYMBOL_OK, "SINCE EXPORTER START", 0x34D399, WV_COLUMNS},
+    {'L', "Tool activity", LV_SYMBOL_CHARGE, "SINCE EXPORTER START", 0xA78BFA, WV_STEPS},
+    {'G', "Firing alerts", LV_SYMBOL_WARNING, "GRAFANA / ALERTING", 0xFF9830, WV_PULSE},
+    {'Q', "Prometheus metric", LV_SYMBOL_CHARGE, "PROMETHEUS / INSTANT QUERY", 0xF46800, WV_STEPS},
+    {'U', "Today", LV_SYMBOL_LIST, "TRELLO / DAILY BOARD", 0x579DFF, WV_STACK},
+    {'V', "Next deadline", LV_SYMBOL_BELL, "TRELLO / DUE NEXT", 0x579DFF, WV_COUNTDOWN},
+    {'N', "Monthly cost", LV_SYMBOL_UPLOAD, "AZURE / MONTH TO DATE", 0x00A4EF, WV_COUNTDOWN},
+    {'O', "Monthly cost", LV_SYMBOL_UPLOAD, "AWS / MONTH TO DATE", 0xFF9900, WV_COUNTDOWN},
     {'D', "Today", "", "", COLOR_HEALTHY, WV_BARS},
     {'W', "This week", "", "", COLOR_BLUE, WV_BARS},
     {'K', "Daily target", "", "", COLOR_ATTENTION, WV_COUNTDOWN},
@@ -171,6 +181,8 @@ static void widget_plot(const widget_design_t *design, const char *chart)
         design->key == 'K' ? "" :
         design->key == 'H' ? "Seven days  /  oldest to today" :
         design->key == 'a' ? "Recent runs  /  latest on the right" :
+        strchr("EIJLGQ", design->key) ? "Recent samples  /  relative scale" :
+        design->key == 'N' || design->key == 'O' ? "Monthly budget  /  5% per segment" :
         "Relative intensity  /  low to high");
     for (unsigned i = 0; i < n; ++i) {
         lv_obj_t *cell = widget_view.cells[i];
@@ -281,14 +293,17 @@ static void widget_render(char key, const meter_widget_data_t *data)
     if (changed) {
         bool github = key >= 'a' && key <= 'x';
         bool clockodo = key && strchr("DWK", key);
+        const char *brand = strchr("EIJL", key) ? "AI Agents" : key == 'G' || key == 'Q' ? "Grafana" :
+                            key == 'U' || key == 'V' ? "Trello" : key == 'N' ? "Azure" : key == 'O' ? "AWS" : NULL;
         lv_image_set_src(widget_view.mark, clockodo ? &clockodo_mark : &github_mark);
         lv_obj_set_style_image_recolor_opa(widget_view.mark, clockodo ? LV_OPA_TRANSP : LV_OPA_COVER, 0);
         lv_obj_set_flag(widget_view.mark, LV_OBJ_FLAG_HIDDEN, !github && !clockodo);
         lv_obj_set_pos(widget_view.brand, github || clockodo ? 76 : 34, 25);
         lv_obj_set_width(widget_view.brand, github ? 156 : 198);
-        widget_text_set(widget_view.brand, github ? "GitHub" : key == 'z' ? "System" : clockodo ? "Clockodo" : "Harness");
+        widget_text_set(widget_view.brand, github ? "GitHub" : key == 'z' ? "System" : clockodo ? "Clockodo" : brand ? brand : "Harness");
         widget_text_set(widget_view.title, design->title);
         widget_text_set(widget_view.eyebrow, design->caption);
+        lv_obj_set_style_text_color(widget_view.brand, lv_color_hex(brand ? design->accent : COLOR_PRIMARY_TEXT), 0);
         widget_text_set(widget_view.icon, design->symbol);
         bool pr = key == 'h' || key == 'm' || clockodo;
         lv_obj_set_flag(widget_view.icon, LV_OBJ_FLAG_HIDDEN, pr);
@@ -370,6 +385,9 @@ static void widget_render(char key, const meter_widget_data_t *data)
     widget_text_set(widget_view.status, !len || !strcmp(safe.value,"--") ? "NO DATA" : safe.stale ? "CACHED  /  waiting for refresh" : diff ? safe.note : "");
     lv_obj_set_style_text_color(widget_view.status, lv_color_hex(safe.stale ? COLOR_ATTENTION : COLOR_TERTIARY_TEXT), 0);
     if (changed || strcmp(safe.chart, widget_view.last.chart)) widget_plot(design, safe.chart);
+#ifdef METER_UI_SIMULATOR
+    if (strchr("EIJLGQUVNO", key) && len) widget_text_set(widget_view.status, "SIMULATOR ONLY / synthetic fixture");
+#endif
     widget_view.key = key;
     widget_view.last = safe;
     widget_view.rendered = true;
@@ -382,6 +400,16 @@ static meter_widget_data_t widget_fixture(char key)
     meter_widget_data_t result = {0};
     const char *value = "", *label = "No sample", *detail = "Synthetic simulator fixture", *note = "", *chart = "";
     switch (key) {
+    case 'E': value="4"; label="Active agents"; detail="2 status sources"; note="Current observed state"; chart="225557779999"; break;
+    case 'I': value="2"; label="Waiting for input"; detail="2 status sources"; note="Current observed state"; chart="000005555599"; break;
+    case 'J': value="18"; label="Completed tasks"; detail="2 status sources"; note="Since exporter start"; chart="1234556789"; break;
+    case 'L': value="72"; label="Tool calls completed"; detail="2 status sources"; note="Since exporter start"; chart="233445668899"; break;
+    case 'G': value="3"; label="Active alerts"; detail="Grafana Alertmanager"; note="Suppressed alerts excluded"; chart="000003366999"; break;
+    case 'Q': value="248"; label="Prometheus instant"; detail="ms"; note="Latest query result"; chart="432345654439"; break;
+    case 'U': value="7"; label="Trello due today"; detail="Calendar deadlines"; note="UTC day"; chart=""; break;
+    case 'V': value="12-20"; label="Next Trello deadline"; detail="2026-12-20"; note="17:00 UTC"; chart=""; break;
+    case 'N': value="284.63"; label="Azure month to date"; detail="EUR / 500.00 budget"; note="56.9% used"; chart="99999999999000000000"; break;
+    case 'O': value="196.42"; label="AWS month to date"; detail="USD / 250.00 budget"; note="78.6% used (estimated)"; chart="99999999999999900000"; break;
     case 'D': value="6:30"; label="Current task"; detail="2h 30m"; note="CodexMeter Companion"; chart="000000009999009950000000"; break;
     case 'W': value="30:00"; label="4 days tracked"; detail="7:30 per active day"; note="6:30 today"; chart="9897000"; break;
     case 'K': value="6:30"; label="Target today   8:00"; detail="1:30 remaining"; note="Tracking since 14:00"; chart="99999999999999990000"; break;

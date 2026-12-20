@@ -144,7 +144,7 @@ def run(browser, screenshots):
                     page.screenshot(path=str(screenshots/f'{width}-{"light" if light else "dark"}-{label.lower()}.png'),full_page=True)
                 group.locator('summary').click()
     # Explicit future/old versions preserve the existing library and reject expanded pages.
-    for version in [None,4,7,'5','6']:
+    for version in [None,4,8,'5','6','7']:
         device['widgets'] = version
         device['pages'] = 'rb'
         load(); page.locator('#widget-add').click()

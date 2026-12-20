@@ -24,7 +24,23 @@ Add, remove or reorder several pages in a row on desktop or phone. The preview c
 
 Open **Account → Account hinzufügen**. The logos below the button show which services are still available. Expand the list and choose a service to open its sign-in dialog. Connected services are listed separately. Once all available services are connected, the button disappears until you disconnect one. Use the companion computer for API keys, not the display's phone editor.
 
-### Clockodo widgets
+### Additional read-only sources
+
+Update **both** the companion and firmware. On your computer open **Account → Account hinzufügen**, select the source, connect it, then use **Widgets → Add widget** on the phone or desktop. The companion verifies access before saving. No client app registration or client secret is needed.
+
+| Source | What you need | Display | Minimum refresh interval |
+| --- | --- | --- | --- |
+| [AI Agents](AGENTS.md) | Install the Hermes observer plugin or provide compatible JSON endpoints | Active sessions, pending human input, completed Kanban tasks and tool activity | 10 seconds |
+| [Grafana](GRAFANA.md) | Instance URL including any subpath; read-only service account token unless anonymous. Optional Prometheus UID and single-value PromQL | Active alerts and one metric | 1 minute |
+| [Trello](TRELLO.md) | Personal iCalendar links, one per board | Due today and next deadline (UTC), not undated cards | 5 minutes |
+| [Azure](CLOUD-COSTS.md) | `az login` as the companion user; optional subscription ID | Actual cost this month and optional budget | 1 hour |
+| [AWS](CLOUD-COSTS.md) | AWS environment credentials or signed-in AWS CLI v2 profile | Unblended cost this month and optional budget | 6 hours |
+
+Cloud data is queried directly over HTTPS. The CLI only supplies credentials. Enter a positive monthly limit in the billing currency to enable the budget bar. These local limits do not change provider budgets. **AWS may charge per Cost Explorer request**, including connection checks. After connection, a source refreshes only when a paired display requests one of its pages. Actual cadence depends on display polling. Recent relative charts use up to 16 observed samples in memory; no estimated agent progress is shown.
+
+Source settings, including private calendar URLs and tokens, are saved **unencrypted** in the local companion state directory (owner-only file mode on POSIX; protect the account directory on Windows). They are not sent back to browsers or panels. Disconnect under Account to delete the saved connection. A failed refresh marks previous readings as cached. Unreported fields are unavailable, not zero.
+
+## Clockodo widgets
 
 Update both companion and display. On the companion computer open **Device settings → Account → Account hinzufügen → Clockodo**. Enter the email and personal API key from **Clockodo → Personal data**. The companion verifies access before saving. Under **Widgets → + Add widget → Clockodo** on desktop or phone, add and reorder these pages:
 

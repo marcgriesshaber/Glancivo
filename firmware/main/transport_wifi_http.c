@@ -44,7 +44,7 @@ static const char *TAG = "meter_wifi";
 typedef struct {
     char data[HTTP_BUFFER_SIZE];
     char response_signature[SHA256_HEX_LENGTH + 1];
-    char command[72], command_proof[65];
+    char command[34 + 6 + METER_ORDER_SIZE], command_proof[65];
     char widgets[1024], widgets_proof[65];
     char github[384], github_proof[65];
     size_t length;
@@ -207,10 +207,14 @@ static void report_settings(esp_http_client_handle_t client, const char *nonce)
             esp_http_client_set_header(client, "X-Meter-Settings-V6-Proof", proof);
             size_t end = v5_end + added;
             if (end + 3 <= sizeof(report)) {
+                // Older companions still verify their own capability suffix.
                 memcpy(report + end, "|6", 3);
                 if (settings_mac("report", nonce, report, proof)) {
-                    // Sign the V6 text plus the capability suffix without resending the full report.
                     esp_http_client_set_header(client, "X-Meter-Settings-V7-Proof", proof);
+                }
+                report[end + 1] = '7';
+                if (settings_mac("report", nonce, report, proof)) {
+                    esp_http_client_set_header(client, "X-Meter-Settings-V8-Proof", proof);
                 }
             }
         }
