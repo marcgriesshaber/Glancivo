@@ -273,6 +273,39 @@ static bool widget_line_count(char out[16], const char *text, char sign)
     return true;
 }
 
+LV_FONT_DECLARE(meter_font_euro_28)
+
+static int32_t widget_width(const char *text, const lv_font_t *font)
+{
+    lv_point_t size;
+    lv_text_get_size(&size, text, font, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+    return size.x;
+}
+
+/* Value and unit share a baseline. Keep the display's ASCII wire format. */
+static void widget_measurement(const char *value, const char *unit, const lv_font_t *font, bool chart)
+{
+    bool euro = !strcmp(unit, "EUR");
+    if (euro) unit = "€";
+    else if (!strcmp(unit, "USD")) unit = "$";
+    else if (!strcmp(unit, "nodes") && !strcmp(value, "1")) unit = "node";
+    const lv_font_t *suffix = euro ? &meter_font_euro_28 : &lv_font_montserrat_28;
+    int32_t width = widget_width(value, font);
+    int32_t room = 404 - widget_width(unit, suffix);
+    if (width > room) {
+        font = &lv_font_montserrat_28;
+        width = widget_width(value, font);
+        if (width > room && !euro) suffix = &lv_font_montserrat_18;
+    }
+    int32_t baseline = chart ? 202 : 240;
+    lv_obj_set_style_text_font(widget_view.value, font, 0);
+    lv_obj_set_y(widget_view.value, baseline - font->line_height + font->base_line);
+    lv_obj_set_style_text_font(widget_view.label, suffix, 0);
+    lv_obj_set_pos(widget_view.label, 44 + width, baseline - suffix->line_height + suffix->base_line);
+    lv_obj_set_width(widget_view.label, 406 - width);
+    widget_text_set(widget_view.label, unit);
+}
+
 static void widget_render(char key, const meter_widget_data_t *data)
 {
     meter_widget_data_t safe = {0};
@@ -366,6 +399,7 @@ static void widget_render(char key, const meter_widget_data_t *data)
     bool task = today && !strcmp(safe.label, "Current task") && safe.detail[0];
     lv_obj_set_flag(widget_view.dot, LV_OBJ_FLAG_HIDDEN, !task || safe.stale);
     lv_obj_set_style_text_align(widget_view.label, task ? LV_TEXT_ALIGN_RIGHT : LV_TEXT_ALIGN_LEFT, 0);
+    lv_obj_set_width(widget_view.label, 412);
     lv_obj_set_style_text_font(widget_view.label, task ? &lv_font_montserrat_24 : &lv_font_montserrat_18, 0);
     lv_obj_set_style_text_color(widget_view.label, lv_color_hex(task && !safe.stale ? COLOR_HEALTHY : COLOR_SECONDARY_TEXT), 0);
     lv_obj_set_style_text_font(widget_view.note, diff || task ? &lv_font_montserrat_18 : &lv_font_montserrat_14, 0);
@@ -415,7 +449,9 @@ static void widget_render(char key, const meter_widget_data_t *data)
         lv_obj_set_pos(widget_view.note, chart ? 34 : 48, chart ? 415 : 372);
         lv_obj_set_style_text_font(widget_view.note, &lv_font_montserrat_18, 0);
         widget_text_set(widget_view.value, safe.value);
-        widget_text_set(widget_view.label, metric ? safe.detail : safe.label);
+        const char *unit = metric ? safe.detail : (key == 'N' || key == 'O') ? safe.label : "";
+        if (*unit) widget_measurement(safe.value, unit, font, chart);
+        else widget_text_set(widget_view.label, metric ? "" : safe.label);
         widget_text_set(widget_view.detail, context);
         widget_text_set(widget_view.note, !metric && safe.detail[0] ? safe.note : "");
     } else {

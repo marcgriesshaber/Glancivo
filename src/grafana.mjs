@@ -79,7 +79,7 @@ function metric(data, unit, name) {
   for (let precision = 5; value.length > 12 && precision >= 0; precision--) {
     value = number.toExponential(precision);
   }
-  return widget(value, text(name, 20), text(unit, 10));
+  return widget(value, text(name, 20), unit.trim()==='€' ? 'EUR' : text(unit, 10));
 }
 
 function validateConnection({url, token = ''} = {}) {

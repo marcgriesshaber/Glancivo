@@ -50,6 +50,7 @@ idf_component_register(
         "meter_glow_ring.c"
         "meter_ring_gradient.c"
         "fonts/meter_font_digits_84.c"
+        "fonts/meter_font_euro_28.c"
         "meter_usb_setup.c"
         "meter_wifi_standalone.c"
         ${ble_source}

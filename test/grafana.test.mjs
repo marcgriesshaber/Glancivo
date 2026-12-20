@@ -177,6 +177,11 @@ test('discovery rejects redirects, oversized bodies and invalid JSON', async t =
   });
   for (mode of ['redirect','size','json']) assert.deepEqual(await listGrafana({url}), []);
 });
+test('Grafana transports euro units as EUR without changing the amount',async t=>{
+  const url=await fixture(t,(_,res)=>json(res,metric()));
+  const {Q}=await readGrafana({url,uid:'p',query:'amount',unit:'€'},{includeAlerts:false});
+  assert.equal(Q.value,'12.5'); assert.equal(Q.detail,'EUR');
+});
 test('guided setup: metrics-only access, catalog, preview and save without alert access',async t=>{
   const stateDirectory=mkdtempSync(join(tmpdir(),'meter-catalog-'));
   t.after(()=>rmSync(stateDirectory,{recursive:true,force:true}));

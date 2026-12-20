@@ -43,6 +43,13 @@ assert f'Remote fixture: pages-{lineup} 1' in result.stdout, result.stdout
 for i, key in enumerate(keys, 30):
     # The same shared page rendered directly and through navigation.
     a = Image.open(output / f'{key}.bmp').convert('RGB')
+    if key in 'QXYZNO':
+        # The suffix must end on the same baseline as the digits, not below.
+        row = a.crop((32,120,450,235)).convert('L')
+        digits = row.point(lambda v: 255 if v > 225 else 0).getbbox()
+        assert digits, key
+        unit = row.crop((digits[2]+3,0,row.width,row.height)).point(lambda v: 255 if v > 100 else 0).getbbox()
+        assert unit and abs(unit[3]-digits[3]) <= 5, key
     b = Image.open(output / f'lineup-{i}.bmp').convert('RGB')
     assert a.crop((25, 70, 455, 440)).tobytes() == b.crop((25, 70, 455, 440)).tobytes(), key
 subprocess.run([str(sim), '--page', 'settings', '--screenshot', str(output / 'settings.bmp')],

@@ -35,6 +35,7 @@ add_executable(
     ../firmware/main/meter_glow_ring.c
     ../firmware/main/meter_ring_gradient.c
     ../firmware/main/fonts/meter_font_digits_84.c
+    ../firmware/main/fonts/meter_font_euro_28.c
     ../firmware/main/meter_activity_policy.c
     ../firmware/main/meter_battery_policy.c
 )
