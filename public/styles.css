@@ -765,12 +765,15 @@ footer {
 @media(max-width:600px) { .settings .automation-grid { grid-template-columns:minmax(0,1fr); gap:14px; } .settings .automation-footer { align-items:stretch; flex-direction:column; } .settings .automation-footer button { width:100%; } }
 
 /* Source connections share the desktop picker and phone readback. */
-.settings .source-logo { display:inline-flex; align-items:center; justify-content:center; width:32px !important; height:32px !important; flex:none; border-radius:9px; background:var(--wash); color:var(--accent); }
-.settings .source-logo svg { width:24px; height:24px; }
-.settings .source-grafana { color:#f5a454; }
-.settings .source-trello { color:#70b9ff; }
-.settings .source-azure { color:#66c9ef; }
-.settings .source-aws { color:#efb362; }
+.settings .source-logo { display:inline-block; width:28px; height:28px; flex:none; vertical-align:middle; background:url('/tiles.webp') calc(var(--logo-col) * 100% / 27) bottom / 2800% 400% no-repeat; }
+.settings .source-agents { --logo-col:13; }
+.settings .source-grafana { --logo-col:14; }
+.settings .source-trello { --logo-col:15; }
+.settings .source-azure { --logo-col:16; }
+.settings .source-aws { --logo-col:17; }
+.settings .library-group-title .source-logo { width:22px; height:22px; margin-right:8px; }
+.settings .tile-kicker .source-logo { width:16px; height:16px; margin-right:6px; }
+.settings #source-title .source-logo { margin-right:10px; }
 .settings .source-heading,.settings .source-heading h2 { display:flex; align-items:center; gap:12px; }
 .settings .source-heading { justify-content:space-between; flex-wrap:wrap; }
 .settings .source-heading h2 { margin:0; }
@@ -801,3 +804,31 @@ footer {
 .settings #provider-icons { flex-wrap:wrap; }
 
 .settings #provider-icons .source-logo:not([hidden]) { display:inline-flex; }
+
+/* Independent Grafana metric instances reuse the existing metric fixture. */
+.settings :is([data-key="X"],[data-key="Y"],[data-key="Z"]) > .tile-preview { background-position:calc(8 * 100% / 27) var(--source-row,66.666667%); }
+.settings .widget-tile .metric-configure { display:inline-flex; align-self:flex-start; width:auto; min-width:0; height:auto; min-height:32px; padding:4px 10px; font-size:.75rem; border:1px solid var(--line); color:var(--accent); }
+.settings #grafana-metrics { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
+.settings #grafana-metrics[hidden] { display:none; }
+.settings .metric-card { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:18px; border:1px solid var(--line); border-radius:14px; background:var(--wash); min-width:0; }
+.settings .metric-card strong,.settings .metric-card small { display:block; overflow-wrap:anywhere; }
+.settings .metric-card small { margin-top:5px; color:var(--sub); font-size:.78rem; }
+.settings #metric-dialog { box-sizing:border-box; width:min(600px,calc(100vw - 24px)); max-height:90dvh; overflow:auto; padding:28px; border:1px solid var(--line); border-radius:22px; background:var(--inset); color:var(--ink); box-shadow:0 24px 80px #0005; }
+.settings #metric-dialog::backdrop { background:#0008; backdrop-filter:blur(4px); }
+.settings #metric-dialog p { font-size:.86rem; line-height:1.6; color:var(--sub); }
+.settings #metric-form { display:grid; gap:14px; }
+.settings #metric-form label { display:grid; gap:7px; min-width:0; font-size:.85rem; font-weight:600; }
+.settings #metric-dialog .source-logo { margin-right:6px; }
+.settings #metric-feedback { margin:0; }
+@media(min-width:570px) {
+  .settings #metric-form { grid-template-columns:minmax(0,3fr) minmax(0,2fr); }
+  .settings #metric-form > :is([for="metric-query"],[for="metric-preset"],.metric-actions) { grid-column:1/-1; }
+  .settings #metric-feedback { align-self:center; }
+}
+.settings #metric-form :is(input,textarea,select) { box-sizing:border-box; width:100%; min-width:0; padding:12px; border:1px solid var(--line); border-radius:10px; background:var(--wash); color:var(--ink); font:inherit; }
+.settings #metric-query { resize:vertical; font-family:ui-monospace,monospace; }
+.settings .metric-result { display:grid; gap:8px; padding:18px; border:1px solid var(--line); border-radius:12px; background:var(--wash); }
+.settings #metric-value { font-size:2rem; font-weight:650; overflow-wrap:anywhere; }
+.settings .metric-actions { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:10px; }
+.preferences .settings #metric-save { background:var(--solid); color:var(--on-solid); }
+@media(max-width:760px) { .settings #grafana-metrics { grid-template-columns:minmax(0,1fr); } .settings #metric-dialog { padding:18px; } }

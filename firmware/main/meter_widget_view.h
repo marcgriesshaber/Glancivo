@@ -9,6 +9,7 @@
 #include <string.h>
 #include <stdio.h>
 #include "clockodo_icons.h"
+#include "source_icons.h"
 
 typedef enum {
     WV_BARS, WV_COLUMNS, WV_HEAT, WV_HOURS, WV_RESOURCES,
@@ -25,10 +26,13 @@ static const widget_design_t widget_designs[] = {
     {'E', "Active agents", LV_SYMBOL_PLAY, "AGENT FLEET / RUNNING", 0xA78BFA, WV_COLUMNS},
     {'I', "Waiting for input", LV_SYMBOL_PAUSE, "INPUT & APPROVAL QUEUE", 0xFBBF24, WV_PULSE},
     {'J', "Completed tasks", LV_SYMBOL_OK, "SINCE EXPORTER START", 0x34D399, WV_COLUMNS},
-    {'L', "Tool activity", LV_SYMBOL_CHARGE, "SINCE EXPORTER START", 0xA78BFA, WV_STEPS},
+    {'L', "Tool calls", LV_SYMBOL_CHARGE, "", 0xA78BFA, WV_STEPS},
     {'G', "Firing alerts", LV_SYMBOL_WARNING, "GRAFANA / ALERTING", 0xFF9830, WV_PULSE},
-    {'Q', "Prometheus metric", LV_SYMBOL_CHARGE, "PROMETHEUS / INSTANT QUERY", 0xF46800, WV_STEPS},
-    {'U', "Today", LV_SYMBOL_LIST, "TRELLO / DAILY BOARD", 0x579DFF, WV_STACK},
+    {'Q', "Metric 1", LV_SYMBOL_CHARGE, "", 0xF46800, WV_STEPS},
+    {'X', "Metric 2", LV_SYMBOL_CHARGE, "", 0xF46800, WV_STEPS},
+    {'Y', "Metric 3", LV_SYMBOL_CHARGE, "", 0xF46800, WV_STEPS},
+    {'Z', "Metric 4", LV_SYMBOL_CHARGE, "", 0xF46800, WV_STEPS},
+    {'U', "Due today", LV_SYMBOL_LIST, "", 0x579DFF, WV_STACK},
     {'V', "Next deadline", LV_SYMBOL_BELL, "TRELLO / DUE NEXT", 0x579DFF, WV_COUNTDOWN},
     {'N', "Monthly cost", LV_SYMBOL_UPLOAD, "AZURE / MONTH TO DATE", 0x00A4EF, WV_COUNTDOWN},
     {'O', "Monthly cost", LV_SYMBOL_UPLOAD, "AWS / MONTH TO DATE", 0xFF9900, WV_COUNTDOWN},
@@ -181,8 +185,7 @@ static void widget_plot(const widget_design_t *design, const char *chart)
         design->key == 'K' ? "" :
         design->key == 'H' ? "Seven days  /  oldest to today" :
         design->key == 'a' ? "Recent runs  /  latest on the right" :
-        strchr("EIJLGQ", design->key) ? "Recent samples  /  relative scale" :
-        design->key == 'N' || design->key == 'O' ? "Monthly budget  /  5% per segment" :
+        strchr("EIJLGQXYZNO", design->key) ? "" :
         "Relative intensity  /  low to high");
     for (unsigned i = 0; i < n; ++i) {
         lv_obj_t *cell = widget_view.cells[i];
@@ -293,17 +296,28 @@ static void widget_render(char key, const meter_widget_data_t *data)
     if (changed) {
         bool github = key >= 'a' && key <= 'x';
         bool clockodo = key && strchr("DWK", key);
-        const char *brand = strchr("EIJL", key) ? "AI Agents" : key == 'G' || key == 'Q' ? "Grafana" :
-                            key == 'U' || key == 'V' ? "Trello" : key == 'N' ? "Azure" : key == 'O' ? "AWS" : NULL;
-        lv_image_set_src(widget_view.mark, clockodo ? &clockodo_mark : &github_mark);
-        lv_obj_set_style_image_recolor_opa(widget_view.mark, clockodo ? LV_OPA_TRANSP : LV_OPA_COVER, 0);
-        lv_obj_set_flag(widget_view.mark, LV_OBJ_FLAG_HIDDEN, !github && !clockodo);
-        lv_obj_set_pos(widget_view.brand, github || clockodo ? 76 : 34, 25);
+        static const struct { const char *keys, *name; const lv_image_dsc_t *logo; } sources[] = {
+            {"EIJL", "AI Agents", &agents_mark}, {"GQXYZ", "Grafana", &grafana_mark},
+            {"UV", "Trello", &trello_mark}, {"N", "Azure", &azure_mark}, {"O", "AWS", &aws_mark}
+        };
+        const char *brand = NULL;
+        const lv_image_dsc_t *logo = clockodo ? &clockodo_mark : github ? &github_mark : NULL;
+        for (size_t i = 0; key && i < sizeof(sources)/sizeof(sources[0]); ++i) {
+            if (strchr(sources[i].keys, key)) {
+                brand = sources[i].name;
+                logo = sources[i].logo;
+                break;
+            }
+        }
+        if (logo) lv_image_set_src(widget_view.mark, logo);
+        lv_obj_set_style_image_recolor_opa(widget_view.mark, github ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
+        lv_obj_set_flag(widget_view.mark, LV_OBJ_FLAG_HIDDEN, !logo);
+        lv_obj_set_pos(widget_view.brand, logo ? 76 : 34, 25);
         lv_obj_set_width(widget_view.brand, github ? 156 : 198);
         widget_text_set(widget_view.brand, github ? "GitHub" : key == 'z' ? "System" : clockodo ? "Clockodo" : brand ? brand : "Harness");
         widget_text_set(widget_view.title, design->title);
         widget_text_set(widget_view.eyebrow, design->caption);
-        lv_obj_set_style_text_color(widget_view.brand, lv_color_hex(brand ? design->accent : COLOR_PRIMARY_TEXT), 0);
+        lv_obj_set_style_text_color(widget_view.brand, lv_color_hex(COLOR_PRIMARY_TEXT), 0);
         widget_text_set(widget_view.icon, design->symbol);
         bool pr = key == 'h' || key == 'm' || clockodo;
         lv_obj_set_flag(widget_view.icon, LV_OBJ_FLAG_HIDDEN, pr);
@@ -320,7 +334,7 @@ static void widget_render(char key, const meter_widget_data_t *data)
     size_t len = strlen(safe.value);
     bool digits = len > 0 && len <= 6;
     for (size_t i = 0; i < len; ++i) if (safe.value[i] < '0' || safe.value[i] > '9') digits = false;
-    bool duration = (key == 'D' || key == 'W') && len >= 4 && len <= 6 &&
+    bool duration = (key == 'D' || key == 'W' || key == 'V') && len >= 4 && len <= 6 &&
                     strspn(safe.value, "0123456789") == len - 3 && safe.value[len - 3] == ':' &&
                     strspn(safe.value + len - 2, "0123456789") == 2;
     bool week = duration && key == 'W' && safe.chart[0];
@@ -342,7 +356,11 @@ static void widget_render(char key, const meter_widget_data_t *data)
     lv_obj_set_flag(widget_view.panel, LV_OBJ_FLAG_HIDDEN, diff);
     lv_obj_set_style_text_font(widget_view.value, font, 0);
     bool chart = safe.chart[0] != 0;
-    lv_obj_set_flag(widget_view.eyebrow, LV_OBJ_FLAG_HIDDEN, chart && digits);
+    bool source = key && strchr("EIJLGQUVNOXYZ", key);
+    bool metric = key && strchr("QXYZ", key);
+    bool available = len && strcmp(safe.value,"--");
+    if (metric) widget_text_set(widget_view.title, available && safe.label[0] ? safe.label : design->title);
+    lv_obj_set_flag(widget_view.eyebrow, LV_OBJ_FLAG_HIDDEN, source || (chart && digits));
     if (diff) {
         lv_obj_set_pos(widget_view.value, 32, 158);
         lv_obj_set_pos(widget_view.label, 34, 222);
@@ -371,6 +389,19 @@ static void widget_render(char key, const meter_widget_data_t *data)
         widget_text_set(widget_view.label, "");
         widget_text_set(widget_view.detail, safe.note);
         widget_text_set(widget_view.note, "");
+    } else if (source && available) {
+        const char *context = metric ? safe.note : safe.detail[0] ? safe.detail : safe.note;
+        lv_obj_set_flag(widget_view.panel, LV_OBJ_FLAG_HIDDEN, !chart && !context[0]);
+        lv_obj_set_pos(widget_view.value, 32, (digits || duration ? 119 : 141) + (chart ? 0 : 32));
+        lv_obj_set_pos(widget_view.label, 34, chart ? 210 : 250);
+        lv_obj_set_y(widget_view.panel, chart ? 240 : 301);
+        lv_obj_set_pos(widget_view.detail, chart ? 34 : 48, chart ? 382 : 334);
+        lv_obj_set_pos(widget_view.note, chart ? 34 : 48, chart ? 415 : 372);
+        lv_obj_set_style_text_font(widget_view.note, &lv_font_montserrat_18, 0);
+        widget_text_set(widget_view.value, safe.value);
+        widget_text_set(widget_view.label, metric ? safe.detail : safe.label);
+        widget_text_set(widget_view.detail, context);
+        widget_text_set(widget_view.note, !metric && safe.detail[0] ? safe.note : "");
     } else {
         lv_obj_set_pos(widget_view.value, 32, (digits || duration ? 125 : 143) + (chart ? 0 : 30));
         lv_obj_set_pos(widget_view.label, 34, (digits ? 211 : 205) + (chart ? 0 : 36));
@@ -386,7 +417,7 @@ static void widget_render(char key, const meter_widget_data_t *data)
     lv_obj_set_style_text_color(widget_view.status, lv_color_hex(safe.stale ? COLOR_ATTENTION : COLOR_TERTIARY_TEXT), 0);
     if (changed || strcmp(safe.chart, widget_view.last.chart)) widget_plot(design, safe.chart);
 #ifdef METER_UI_SIMULATOR
-    if (strchr("EIJLGQUVNO", key) && len) widget_text_set(widget_view.status, "SIMULATOR ONLY / synthetic fixture");
+    if (source && len) widget_text_set(widget_view.status, "SIMULATOR ONLY / synthetic fixture");
 #endif
     widget_view.key = key;
     widget_view.last = safe;
@@ -400,16 +431,19 @@ static meter_widget_data_t widget_fixture(char key)
     meter_widget_data_t result = {0};
     const char *value = "", *label = "No sample", *detail = "Synthetic simulator fixture", *note = "", *chart = "";
     switch (key) {
-    case 'E': value="4"; label="Active agents"; detail="2 status sources"; note="Current observed state"; chart="225557779999"; break;
-    case 'I': value="2"; label="Waiting for input"; detail="2 status sources"; note="Current observed state"; chart="000005555599"; break;
-    case 'J': value="18"; label="Completed tasks"; detail="2 status sources"; note="Since exporter start"; chart="1234556789"; break;
-    case 'L': value="72"; label="Tool calls completed"; detail="2 status sources"; note="Since exporter start"; chart="233445668899"; break;
-    case 'G': value="3"; label="Active alerts"; detail="Grafana Alertmanager"; note="Suppressed alerts excluded"; chart="000003366999"; break;
-    case 'Q': value="248"; label="Prometheus instant"; detail="ms"; note="Latest query result"; chart="432345654439"; break;
-    case 'U': value="7"; label="Trello due today"; detail="Calendar deadlines"; note="UTC day"; chart=""; break;
-    case 'V': value="12-20"; label="Next Trello deadline"; detail="2026-12-20"; note="17:00 UTC"; chart=""; break;
-    case 'N': value="284.63"; label="Azure month to date"; detail="EUR / 500.00 budget"; note="56.9% used"; chart="99999999999000000000"; break;
-    case 'O': value="196.42"; label="AWS month to date"; detail="USD / 250.00 budget"; note="78.6% used (estimated)"; chart="99999999999999900000"; break;
+    case 'E': value="4"; label=""; detail="2 waiting for input"; chart="225557779999"; break;
+    case 'I': value="2"; label=""; detail="4 active"; chart="000005555599"; break;
+    case 'J': value="18"; label=""; detail="72 tool calls"; note="Since last restart"; chart="1234556789"; break;
+    case 'L': value="72"; label=""; detail="18 tasks completed"; note="Since last restart"; chart="233445668899"; break;
+    case 'G': value="3"; label=""; detail="1 critical"; note="2 warnings"; chart="000003366999"; break;
+    case 'Q': value="248"; label="API latency"; detail="ms"; note="Low 82   High 248"; chart="433345654439"; break;
+    case 'X': value="42"; label="CPU usage"; detail="%"; note="Low 14   High 63"; chart="432345954436"; break;
+    case 'Y': value="8.5"; label="Memory used"; detail="GB"; note="Low 6   High 8.5"; chart="667777888899"; break;
+    case 'Z': value="100"; label="Availability"; detail="%"; note="Low 100   High 100"; chart="999999999999"; break;
+    case 'U': value="7"; label="Cards"; detail="2 past due today"; note="Next at 15:30"; break;
+    case 'V': value="15:30"; label="Today"; detail="In 1h 20m"; break;
+    case 'N': value="284.63"; label="EUR"; detail="Budget 500.00 EUR"; note="56.9% used"; chart="99999999999000000000"; break;
+    case 'O': value="196.42"; label="USD"; detail="Budget 250.00 USD"; note="78.6% used (estimated)"; chart="99999999999999900000"; break;
     case 'D': value="6:30"; label="Current task"; detail="2h 30m"; note="CodexMeter Companion"; chart="000000009999009950000000"; break;
     case 'W': value="30:00"; label="4 days tracked"; detail="7:30 per active day"; note="6:30 today"; chart="9897000"; break;
     case 'K': value="6:30"; label="Target today   8:00"; detail="1:30 remaining"; note="Tracking since 14:00"; chart="99999999999999990000"; break;

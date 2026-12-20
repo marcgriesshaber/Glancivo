@@ -3,11 +3,12 @@ import { createCipheriv, createHmac, randomBytes, timingSafeEqual } from 'node:c
 // A boot session identifies one live panel even when several share a host/pairing key.
 // Never persist commands across a restart/re-pair; never infer settings from quota.
 const LIVE = 75_000, WAIT = 145_000;
-const reportPattern = /^([a-f0-9]{16}):(\d{1,3}):([01]):([01]):(\d{1,3}):(\d{1,2}):(\d{1,2}):([a-f0-9]{16}|-):([01]):([A-Za-z0-9 .?!-]{1,80})(?::([a-zA-Z]{1,40})(?::([0npfbrutsld]{3}))?)?(?:\|([0-9]{1,10})\|(-|gh-[a-zA-Z0-9-]{1,44})(?:\|([a-zA-Z])(?:\|([0-9-]{19,41}))?)?)?(?![\s\S])/;
-const sourceKeys = 'EIJLGQUVNO';
+const reportPattern = /^([a-f0-9]{16}):(\d{1,3}):([01]):([01]):(\d{1,3}):(\d{1,2}):(\d{1,2}):([a-f0-9]{16}|-):([01]):([A-Za-z0-9 .?!-]{1,80})(?::([a-zA-Z]{1,43})(?::([0npfbrutsld]{3}))?)?(?:\|([0-9]{1,10})\|(-|gh-[a-zA-Z0-9-]{1,44})(?:\|([a-zA-Z])(?:\|([0-9-]{19,41}))?)?)?(?![\s\S])/;
+const sourceKeys = 'EIJLGQUVNOXYZ';
 const widgets = 'ahmngctoldxFBHRPMCSATzDWK' + sourceKeys;
 const privatePages = pages => [...pages].some(k => ('DWK'+sourceKeys).includes(k));
 const layout = (pages, expanded, version) => (version >= 6 || !/[DWK]/.test(pages)) &&
+  (version >= 8 || !/[XYZ]/.test(pages)) &&
   (version >= 7 || ![...pages].some(k => sourceKeys.includes(k))) && /[rb]/.test(pages) && new Set(pages).size === pages.length &&
   [...pages].every(k => 'rbpvi'.includes(k) || (expanded && widgets.includes(k)));
 
@@ -106,7 +107,7 @@ export function displaySettings(key, clock = Date.now, github, provider) {
     },
     report(nonce, text, mac, address, release) {
       if (!/^[a-f0-9]{32}$/.test(nonce) || typeof text !== 'string' || text.length > 319 || !/^[a-f0-9]{64}$/.test(mac ?? '')) return;
-      const version = text.endsWith('|7') ? 7 : text.endsWith('|6') ? 6 : 5;
+      const version = text.endsWith('|8') ? 8 : text.endsWith('|7') ? 7 : text.endsWith('|6') ? 6 : 5;
       const m = reportPattern.exec(version >= 6 ? text.slice(0,-2) : text);
       if (!m || !timingSafeEqual(Buffer.from(mac,'hex'), Buffer.from(settingsProof(key,'report',nonce,text),'hex'))) return;
       const [,id,b,n,a,f,index,count,ack,ok,ota,pages,bindings,sequence,action,active,automationText] = m;

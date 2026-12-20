@@ -58,8 +58,12 @@ export async function readAgents({url, token} = {}) {
         `${known.length}/${results.length} sources report`, 'Incomplete or unavailable')];
       const total = known.reduce((n, r) => n + r[name], 0);
       if (!count(total) || String(total).length > 12) return [key, widget('--', label, 'Count exceeds display limit', 'No verified total')];
-      return [key, widget(String(total), label, `${results.length} status sources`,
-        key === 'J' || key === 'L' ? 'Since exporter start' : 'Current observed state')];
+      const other = {E:'I', I:'E', J:'L', L:'J'}[key];
+      const field = fields[other][0];
+      const related = results.reduce((n,r)=>n+r[field],0);
+      const context = {E:'waiting for input', I:'active', J:'tool calls', L:'tasks completed'}[key];
+      return [key, widget(String(total), '', count(related) ? `${related} ${context}`.slice(0,28) : '',
+        key === 'J' || key === 'L' ? 'Since last restart' : '')];
     }));
   } catch { return unavailable('Invalid status configuration'); }
 }

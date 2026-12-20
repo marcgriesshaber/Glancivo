@@ -12,6 +12,8 @@ NAME = 'CodexMeter-Setup.zip'
 FILES = sorted('''
 LICENSE
 LICENSE-Octicons
+LICENSE-Devicon
+LICENSE-Hermes
 THIRD_PARTY_NOTICES.md
 ble/bridge.py
 ble/protocol.py

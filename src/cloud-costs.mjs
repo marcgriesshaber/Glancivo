@@ -82,10 +82,10 @@ export function createCloudReader({request=globalThis.fetch, run=execute, env=pr
         if(b.TimePeriod?.Start!==start || b.TimePeriod?.End!==end || typeof b.Estimated!=='boolean' || (b.Groups!==undefined && (!Array.isArray(b.Groups) || b.Groups.length!==0)))fail();
         amount=money(b.Total?.UnblendedCost?.Amount);unit=currency(b.Total?.UnblendedCost?.Unit);estimated=b.Estimated;
       }
-      const widget={value:amount.toFixed(2),label:`${id==='aws'?'AWS':'Azure'} month to date`,detail:unit,note:estimated?'Estimated; may change':'Costs may be delayed',chart:''};
+      const widget={value:amount.toFixed(2),label:unit,detail:'',note:estimated?'Estimated; may change':'Costs may be delayed',chart:''};
       if(config.budget) {
         const percent=amount/+config.budget*100;
-        widget.detail=`${unit} / ${Number(config.budget).toFixed(2)} budget`;
+        widget.detail=`Budget ${Number(config.budget).toFixed(2)} ${unit}`;
         widget.note=`${percent.toFixed(1)}% used${estimated?' (estimated)':''}`;
         widget.chart=percent<0?'':'9'.repeat(Math.min(20,Math.floor(percent/5))).padEnd(20,'0');
       }

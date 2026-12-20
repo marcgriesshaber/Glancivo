@@ -424,7 +424,9 @@ const server = http.createServer(async (request, response) => {
       try {
         let body = '';
         for await (const chunk of request.setEncoding('utf8')) body += chunk;
-        if (!await sources.change(JSON.parse(body))) return sendJson(response,422,{});
+        const input = JSON.parse(body);
+        if (input.action) return sendJson(response,200,await sources.metric(input));
+        if (!await sources.change(input)) return sendJson(response,422,{});
         return sendJson(response,200,{sources:sources.status()});
       } catch { return sendJson(response,400,{}); }
     }
@@ -478,9 +480,10 @@ const server = http.createServer(async (request, response) => {
       const reportHeader = ['x-meter-settings-v6','x-meter-settings-v5','x-meter-settings-v4','x-meter-settings-v3','x-meter-settings-v2','x-meter-settings'].find(name => Object.hasOwn(request.headers,name));
       const v7 = reportHeader === 'x-meter-settings-v6' && request.headers['x-meter-settings-v7-proof'];
       const v8 = reportHeader === 'x-meter-settings-v6' && request.headers['x-meter-settings-v8-proof'];
-      const suffix = v8 ? '|7' : v7 ? '|6' : '';
+      const v9 = reportHeader === 'x-meter-settings-v6' && request.headers['x-meter-settings-v9-proof'];
+      const suffix = v9 ? '|8' : v8 ? '|7' : v7 ? '|6' : '';
       panelHeaders = panels.report(nonce, suffix ? request.headers[reportHeader]+suffix : request.headers[reportHeader],
-        v8 || v7 || request.headers[`${reportHeader}-proof`], remoteAddress, release);
+        v9 || v8 || v7 || request.headers[`${reportHeader}-proof`], remoteAddress, release);
       wifiTransportState.lastAuthenticatedAt = new Date().toISOString();
       wifiTransportState.lastAuthenticatedRemoteAddress = remoteAddress;
       authenticatedWifiPeers.delete(remoteAddress);
@@ -582,7 +585,7 @@ const server = http.createServer(async (request, response) => {
 
   if (url.pathname === '/api/display-settings') {
     const {state,login,code,authenticated} = github.snapshot();
-    return sendJson(response,200,{devices:panels.list(),companion:companion.snapshot(),sources:sources.status(),clockodo:clockodo.status(),github:{state,login,code,authenticated}});
+    return sendJson(response,200,{devices:panels.list(),companion:companion.snapshot(),sources:sources.status(),grafanaMetrics:sources.metrics(),clockodo:clockodo.status(),github:{state,login,code,authenticated}});
   }
   if (url.pathname === '/tiles.webp') {
     if (request.headers['transfer-encoding'] || Number(request.headers['content-length'] || 0) !== 0) {

@@ -1,9 +1,17 @@
-# Direct Grafana reader
+# Grafana widgets
 
-`src/grafana.mjs` exports `async readGrafana({url, token, uid, query, unit})`.
+Connect your Grafana instance once on the companion computer. In **Account → Grafana**, configure up to four pages, for example CPU usage, memory, API latency and request rate. Choose a Prometheus datasource or enter its UID manually, select a preset or enter one PromQL expression, then choose a display name and unit. **Preview** reads a live value without saving. **Save metric** checks it again and stores just this page. The unit is a label; convert values in PromQL. Add the configured pages under **Widgets**. Each active metric also has a **Configure** button. Clearing a metric leaves the other pages intact.
+
+![Grafana metric editor with test data](assets/companion/grafana-editor.png)
+
+## Direct Grafana reader
+
+`src/grafana.mjs` exports `async readGrafana(config)` and `async listGrafana(config)`.
 Requires Node.js 20+; no npm dependencies. Only `url` is required. All supplied
 options must be strings. Optional strings default to empty. Supply both `uid`
-and `query`, or neither. Choose **Account → Add account → Grafana** in the companion.
+and `query`, or neither, independently for each slot. The flat string contract is
+`{url, token, uid, query, unit, name, uid2, query2, unit2, name2, uid3, query3, unit3, name3, uid4, query4, unit4, name4}`.
+All four slots share one URL and token. Slots may be skipped. Choose **Account → Add account → Grafana** in the companion.
 
 Use the Grafana instance base URL, including its self-hosted subpath, for example
 `https://grafana.example.org/monitoring/`. Grafana Cloud uses the stack's Grafana
@@ -19,6 +27,11 @@ const summaries = await readGrafana({
   uid: 'prometheus',
   query: 'sum(up)',
   unit: 'targets',
+  name: 'Targets',
+  uid2: 'prometheus',
+  query2: 'sum(rate(http_requests_total[5m]))',
+  unit2: 'req/s',
+  name2: 'Request rate',
 });
 ```
 
@@ -33,8 +46,10 @@ The returned object contains successful resources only:
   `api/alertmanager/grafana/api/v2/alerts?active=true&silenced=false&inhibited=false`.
   Counts only `status.state === "active"`; suppressed and unprocessed alerts do
   not contribute. This is the built-in Grafana Alertmanager, not every external
-  Alertmanager or the pending rule count. Alert labels and annotations are discarded.
-- `Q`: independent GET `api/datasources/proxy/uid/UID/api/v1/query?query=EXPRESSION`
+  Alertmanager or the pending rule count. The label is empty. When active alerts have a string severity label, detail is
+  `N critical` and note is `N warning` (case-insensitive exact severity values);
+  otherwise both are empty. Alert names and annotations are discarded.
+- `Q`, `X`, `Y`, `Z`: slots 1–4, each an independent GET `api/datasources/proxy/uid/UID/api/v1/query?query=EXPRESSION`
   when UID and query are supplied. Requires a successful Prometheus scalar or
   exactly one vector sample with a finite numeric value and timestamp. Empty,
   multiple-series, histogram, NaN and infinite results are unavailable. Aggregate
@@ -42,19 +57,34 @@ The returned object contains successful resources only:
 
 Alert denial does not hide a successful metric; metric failure does not hide
 alerts. Failed resources are omitted, including on 401/403, malformed responses,
-redirects, timeout and body overflow. Both failing returns `{}`. Invalid
+redirects, timeout and body overflow. All resources failing returns `{}`. A failed slot does not hide any other slot. Invalid
 configuration throws a generic error. A real zero is shown only after a valid
 response. Long numbers use reduced-precision scientific notation, never a
 truncated exponent. No raw server errors, labels, query text or URLs are returned.
 
 Every widget has string fields `value`, `label`, `detail`, `note`, `chart`, limited
 to 12/26/28/28/84 characters respectively. Text is printable ASCII with wire
-separators removed. `unit` appears in the metric detail. Charts are empty because
+separators removed. `name` becomes the metric label/title, sanitized to at most 20 ASCII characters,
+with `Metric 1` through `Metric 4` as empty-name fallbacks. `unit` appears in
+the metric detail with at most 10 ASCII characters. Metric values contain only
+the number; notes are empty. Supplied names and units are limited to 256 input characters. Charts are empty because
 an instant sample supplies no historical series; no chart data is invented.
+
+## Datasource discovery
+
+`await listGrafana({url, token})` uses GET `api/datasources` under the same base
+subpath, DNS pinning, authentication, timeout and body limits. It returns an array
+of `{uid, name}` for valid Prometheus datasource entries only; it never returns
+upstream URLs or credential fields. Names are discovery choices, not automatic
+tile titles. Set the desired slot `name` explicitly. Transport failures and
+invalid response envelopes return `[]`; invalid connection configuration throws
+a generic error. Discovery needs datasource read/list permission (for example
+`datasources:read` where granular RBAC is available), in addition to query
+permission if metrics will be read.
 
 ## Transport and least permissions
 
-Only direct HTTP(S) GET requests are made. Both requests share a five-second
+Only direct HTTP(S) GET requests are made. All requests in one call share a five-second
 budget including DNS, connection and body transfer, with a 1 MiB maximum body
 per response. DNS answers are pinned to the connection. Redirects are rejected
 without following Location. TLS uses Node's normal certificate validation.
@@ -94,7 +124,8 @@ and [Grafana RBAC permissions](https://grafana.com/docs/grafana/latest/administr
 
 Run `node --test test/grafana.test.mjs` with permission to bind a local loopback
 HTTP server. Tests use actual HTTP fixture servers and synthetic credentials,
-covering subpaths, query encoding, alert/metric isolation, headers, redirects,
+covering four slots, sparse slots, datasource discovery, sanitized titles/units,
+severity summaries, subpaths, query encoding, alert/metric isolation, headers, redirects,
 invalid samples, field bounds, body limits and a stalled response.
 
 No live Grafana or Cloud credentials are required by the tests.

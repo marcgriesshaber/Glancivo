@@ -9,6 +9,35 @@ const unavailable = () => ({
   V: widget('--', 'Trello unavailable', 'Check calendar feed'),
 });
 
+// Calendar dates use local components; DATE values retain their written date.
+const dayKey = d => Date.UTC(d.getFullYear(), d.getMonth(), d.getDate());
+const localTime = time => {
+  const d = new Date(time);
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+};
+const calendarDay = row => row.allDay ? row.time : dayKey(new Date(row.time));
+const deadlineTime = row => {
+  if (!row.allDay) return row.time;
+  const d = new Date(row.time);
+  return new Date(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()).getTime();
+};
+function dayLabel(day, today) {
+  if (day === today) return 'Today';
+  if (day === today + DAY) return 'Tomorrow';
+  const d = new Date(day);
+  const month = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][d.getUTCMonth()];
+  return `${month} ${d.getUTCDate()}${d.getUTCFullYear() === new Date(today).getUTCFullYear() ? '' : `, ${d.getUTCFullYear()}`}`;
+}
+function remaining(time, now) {
+  const minutes = Math.ceil((time - now) / 60000);
+  if (minutes === 0) return 'Due now';
+  if (minutes < 60) return `In ${minutes} min`;
+  const hours = Math.floor(minutes / 60), mins = minutes % 60;
+  if (hours < 24) return `In ${hours}h${mins ? ` ${mins}m` : ''}`;
+  const days = Math.floor(hours / 24), rest = hours % 24;
+  return `In ${days}d${rest ? ` ${rest}h` : ''}`;
+}
+
 function urls(feed) {
   if (typeof feed !== 'string' || feed.length > 8192) throw Error();
   const lines = [...new Set(feed.split(/\r?\n/).map(x => x.trim()).filter(Boolean))];
@@ -131,7 +160,7 @@ export async function readTrello({feed} = {}) {
       U: widget('--', 'Connect Trello', 'Add personal calendar feed'),
       V: widget('--', 'Connect Trello', 'Add personal calendar feed'),
     };
-    const now = Date.now(), today = Math.floor(now / DAY) * DAY;
+    const now = Date.now(), today = dayKey(new Date(now));
     // One deadline for the entire operation, including streamed bodies. Race also
     // bounds a stalled transport; abort cancels the real fetch and reader.
     const timeout = new Promise((_, reject) => {
@@ -149,13 +178,18 @@ export async function readTrello({feed} = {}) {
       }
       dates.push(row);
     }
-    const count = dates.filter(d => d.time >= today && d.time < today + DAY).length;
-    const next = dates.filter(d => d.allDay ? d.time >= today : d.time >= now).sort((a, b) => a.time - b.time)[0];
-    const iso = next ? new Date(next.time).toISOString() : '';
+    const count = dates.filter(d => calendarDay(d) === today).length;
+    const past = dates.filter(d => !d.allDay && calendarDay(d) === today && d.time < now).length;
+    const next = dates.filter(d => d.allDay ? d.time >= today : d.time >= now)
+      .sort((a, b) => deadlineTime(a) - deadlineTime(b))[0];
+    const label = next ? dayLabel(calendarDay(next), today) : '';
+    const time = next ? (next.allDay ? 'All day' : localTime(next.time)) : '';
+    const note = !next ? '' : next.allDay ? `${label}: all day` :
+      `${label === 'Today' ? 'Next' : label} at ${time}`;
     return {
-      U: widget(String(count), 'Trello due today', 'Calendar deadlines', 'UTC day'),
-      V: next ? widget(iso.slice(5, 10), 'Next Trello deadline', iso.slice(0, 10), next.allDay ? 'All day (UTC)' : iso.slice(11, 16) + ' UTC') :
-        widget('--', 'No upcoming deadline', 'Calendar deadlines', 'UTC'),
+      U: widget(String(count), 'Cards', past ? `${past} past due today` : '', note),
+      V: next ? widget(time, label, next.allDay ? (label === 'Today' ? 'Due today' : `Due ${label.toLowerCase()}`) : remaining(next.time, now)) :
+        widget('None', '', '', ''),
     };
   } catch {
     return unavailable();

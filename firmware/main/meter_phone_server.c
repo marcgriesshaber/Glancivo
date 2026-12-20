@@ -274,7 +274,7 @@ static esp_err_t settings(httpd_req_t *r, const uint8_t session[32])
     meter_github_t gh = {0};
     int n = -1;
     if (r->method == HTTP_POST) {
-        char query[96], id[12], action[48];
+        char query[96], id[12], action[64];
         ok = httpd_req_get_url_query_str(r, query, sizeof(query)) == ESP_OK &&
              httpd_query_key_value(query, "id", id, sizeof(id)) == ESP_OK && !strcmp(id, "local") &&
              httpd_query_key_value(query, "action", action, sizeof(action)) == ESP_OK &&
@@ -333,7 +333,7 @@ static esp_err_t settings(httpd_req_t *r, const uint8_t session[32])
     }
     cJSON_AddItemToArray(devices, d);
     cJSON_AddStringToObject(d, "id", "local");
-    if (pages) cJSON_AddNumberToObject(d, "widgets", 7);
+    if (pages) cJSON_AddNumberToObject(d, "widgets", 8);
     if (*gh.state || (pages && strpbrk(pages, "pvi" METER_GITHUB_EXTRA))) {
         cJSON *account = cJSON_AddObjectToObject(d, "github");
         if (!account) { cJSON_Delete(root); return ESP_ERR_NO_MEM; }

@@ -47,11 +47,11 @@ const github = d => d?.github && ['off','username','missing','signin','pending',
 const connected = d => ['connected','cached'].includes(github(d)?.state);
 const githubKeys = 'ahvmnpigtdloxc';
 const harnessKeys = 'rbAFBRPSHMCT';
-const expanded = d => [5,6,7].includes(d?.widgets);
-const clockKeys = d => [6,7].includes(d?.widgets) ? 'DWK' : '';
+const expanded = d => [5,6,7,8].includes(d?.widgets);
+const clockKeys = d => [6,7,8].includes(d?.widgets) ? 'DWK' : '';
 const sourceGroups = [['agents','AI Agents','EIJL'],['grafana','Grafana','GQ'],['trello','Trello','UV'],['azure','Azure','N'],['aws','AWS','O']];
 const sourceKeys = 'EIJLGQUVNO';
-const widgetKeys = d => expanded(d) ? harnessKeys + (github(d) ? githubKeys : '') + clockKeys(d) + (d?.widgets === 7 ? sourceKeys : '') + 'z' : github(d) ? 'rbpvi' : 'rb';
+const widgetKeys = d => expanded(d) ? harnessKeys + (github(d) ? githubKeys : '') + clockKeys(d) + ([7,8].includes(d?.widgets) ? sourceKeys.replace('Q', d.widgets === 8 ? 'QXYZ' : 'Q') : '') + 'z' : github(d) ? 'rbpvi' : 'rb';
 const validPages = d => typeof d?.pages === 'string' && d.pages.length > 0 &&
   [...d.pages].every(key => widgetKeys(d).includes(key)) && new Set(d.pages).size === d.pages.length && /[rb]/.test(d.pages);
 const tileNames = {r:'Usage rings', b:'Usage bars', s:'Settings', p:'Pull requests', v:'Review requests', i:'Assigned issues',
@@ -61,7 +61,7 @@ const tileNames = {r:'Usage rings', b:'Usage bars', s:'Settings', p:'Pull reques
   H:'Usage history', M:'Multi-account', C:'Provider comparison', T:'Activity heatmap', z:'System monitor'};
 Object.assign(tileNames,{E:'Active agents',I:'Waiting for input',J:'Completed tasks',L:'Tool activity',G:'Firing alerts',Q:'Prometheus metric',U:'Due today',V:'Next deadline',N:'Azure monthly cost',O:'AWS monthly cost'});
 Object.assign(tileNames,{D:'Today',W:'This week',K:'Daily target'});
-const category = key => sourceGroups.find(group => group[2].includes(key))?.[1].toUpperCase() || ('DWK'.includes(key) ? 'CLOCKODO' : githubKeys.includes(key) ? 'GITHUB' : key === 'z' || key === 's' ? 'SYSTEM' : 'HARNESS');
+const category = key => 'XYZ'.includes(key) ? 'GRAFANA' : sourceGroups.find(group => group[2].includes(key))?.[1].toUpperCase() || ('DWK'.includes(key) ? 'CLOCKODO' : githubKeys.includes(key) ? 'GITHUB' : key === 'z' || key === 's' ? 'SYSTEM' : 'HARNESS');
 // Browse the last confirmed layout locally. Previewing never sends a display command.
 let previewLayout = '', previewIndex = 0;
 function previewPage(delta) {
@@ -70,7 +70,7 @@ function previewPage(delta) {
   previewIndex = (previewIndex + delta + count) % count;
   const key = previewLayout[previewIndex];
   el('preview-frame').dataset.key = key;
-  el('preview-name').textContent = tileNames[key];
+  el('preview-name').textContent = widgetName(key);
   el('preview-index').textContent = `${previewIndex + 1} / ${count}`;
 }
 el('preview-prev').onclick = () => previewPage(-1);
@@ -105,14 +105,23 @@ Object.assign(tileNotes,{D:'Hours, entries and running timer',W:'Daily totals an
 let tileSignature, drag, dragFrame;
 let reorderFocus;
 function makeTile(key, index, pages, ready) {
-  const fixed = key === 's', hidden = index < 0, name = tileNames[key];
+  const fixed = key === 's', hidden = index < 0, name = widgetName(key);
   const card = node('li', 'widget-tile'); card.dataset.key = key;
   const preview = node('span','tile-preview'); preview.setAttribute('aria-hidden','true');
   const copy = node('span','tile-copy');
-  copy.append(node('span','tile-kicker', fixed ? 'SYSTEM' : hidden ? category(key) : `PAGE ${String(index+1).padStart(2,'0')} · ${category(key)}`), node('strong','tile-title',name), node('span','tile-caption',tileNotes[key]));
+  copy.append(node('span','tile-kicker', fixed ? 'SYSTEM' : hidden ? category(key) : `PAGE ${String(index+1).padStart(2,'0')} · ${category(key)}`), node('strong','tile-title',name), node('span','tile-caption',metricKeys.includes(key) ? tileNotes.Q : tileNotes[key]));
+  const provider = sourceGroups.find(group => group[2].includes('XYZ'.includes(key) ? 'Q' : key));
+  if (provider) copy.firstElementChild.prepend(sourceLogo(provider[0]));
   if ('pvi'.includes(key)) {
     const glyph = el('github-icons').content.querySelector('.github-' + key);
     copy.querySelector('.tile-title').prepend(glyph.cloneNode(true));
+  }
+  if (!phone && !hidden && metricKeys.includes(key)) {
+    const configure = node('button','metric-configure','Configure'); configure.type = 'button';
+    configure.disabled = sourceStates?.grafana !== 'connected';
+    configure.setAttribute('aria-label',`Configure ${name}`);
+    configure.onclick = () => openMetric(key);
+    copy.append(configure);
   }
   card.append(preview, copy);
   if (fixed) { card.append(icon('span','tile-lock','lock','Settings is always last')); return card; }
@@ -163,7 +172,7 @@ function cancelDrag() {
 const order = el('widget-order');
 order.onpointerdown = e => {
   const card = e.target.closest('.widget-tile'), grip = card?.querySelector('.tile-grip');
-  if (drag || !e.isPrimary || e.button !== 0 || !grip || grip.disabled || e.target.closest('.tile-toggle, .tile-arrows')) return;
+  if (drag || !e.isPrimary || e.button !== 0 || !grip || grip.disabled || e.target.closest('.tile-toggle, .tile-arrows, .metric-configure')) return;
   const pages = layouts.get(selected)?.desired ?? current().pages;
   drag = {card,pid:e.pointerId,y:e.clientY,scroll:window.scrollY,pages,index:pages.indexOf(card.dataset.key),target:pages.indexOf(card.dataset.key)};
   card.setPointerCapture(e.pointerId);
@@ -215,7 +224,8 @@ function renderWidgets(d, ready) {
     el('preview').hidden = !layout;
     previewPage(0);
   }
-  const signature = JSON.stringify([d?.id,d?.widgets,pages,!!ready,github(d)?.state]);
+  if (previewLayout) previewPage(0);
+  const signature = JSON.stringify([d?.id,d?.widgets,pages,!!ready,github(d)?.state,grafanaMetrics,sourceStates?.grafana]);
   if (signature !== tileSignature) {
     tileSignature = signature; cancelDrag();
     order.replaceChildren(...(pages ? [...pages,'s'].map((key,i) => makeTile(key,i,pages,ready)) : []));
@@ -227,7 +237,7 @@ function renderWidgets(d, ready) {
     }
     el('widget-hidden').replaceChildren();
     const groups = expanded(d) ? [['GitHub',githubKeys],['Harness',harnessKeys],['System','z']] : [['Harness','rb'],['GitHub','pvi']];
-    if (d?.widgets === 7) groups.splice(1,0,...sourceGroups.map(([,label,keys]) => [label,keys]));
+    if ([7,8].includes(d?.widgets)) groups.splice(1,0,...sourceGroups.map(([,label,keys]) => [label,label === 'Grafana' && d.widgets === 8 ? 'GQXYZ' : keys]));
     if (clockKeys(d)) groups.splice(1,0,['Clockodo',clockKeys(d)]);
     if (pages) for (const [label,keys] of groups) {
       if (label === 'GitHub' && !github(d)) continue;
@@ -240,6 +250,8 @@ function renderWidgets(d, ready) {
         heading.classList.add('github-label');
         heading.prepend(document.querySelector('#github-title .github-mark').cloneNode(true));
       }
+      const provider = sourceGroups.find(group => group[1] === label);
+      if (provider) heading.prepend(sourceLogo(provider[0]));
       container.append(heading);
       if (label === 'Clockodo') heading.classList.add('clockodo-label');
       const list = node('ul','library-tiles'); list.setAttribute('aria-label',`${label} widgets`);
@@ -494,6 +506,7 @@ window.addEventListener('hashchange', () => {
   if (wanted) cancelWidget();
   if (clockDialog.open) closeClockodo();
   if (sourceDialog.open) closeSource();
+  if (metricDialog.open) closeMetric();
   expandAccounts(false);
 });
 async function beginGithub(action) {
@@ -583,6 +596,99 @@ async function changeClockodo(disconnect) {
 el('clockodo-form').onsubmit = e => { e.preventDefault(); changeClockodo(false); };
 el('clockodo-off').onclick = () => changeClockodo(true);
 
+// Metric configuration contains no connection credentials and stays in memory only.
+const metricKeys = 'QXYZ';
+let grafanaMetrics = {}, metricKey = '', metricBusy = false, metricSession = 0;
+const widgetName = key => metricKeys.includes(key) ? (grafanaMetrics[key]?.name || `Metric ${metricKeys.indexOf(key)+1}`) : tileNames[key];
+const metricDialog = el('metric-dialog'), metricForm = el('metric-form');
+const metricPresets = {
+  up:['Available targets','sum(up)','nodes'],
+  cpu:['CPU utilization','100 * (1 - avg(rate(node_cpu_seconds_total{mode="idle"}[5m])))','%'],
+  memory:['Memory utilization','100 * (1 - sum(node_memory_MemAvailable_bytes) / sum(node_memory_MemTotal_bytes))','%'],
+  requests:['Request rate','sum(rate(http_requests_total[5m]))','req/s']
+};
+function renderMetricCards() {
+  const host = el('grafana-metrics');
+  host.hidden = phone || sourceStates?.grafana !== 'connected';
+  for (const key of metricKeys) {
+    const card = host.querySelector(`[data-metric="${key}"]`);
+    card.querySelector('strong').textContent = widgetName(key);
+    card.querySelector('small').textContent = grafanaMetrics[key] ? 'Configured · Prometheus' : 'Ready to configure';
+  }
+}
+for (const key of metricKeys) {
+  const card = node('div','metric-card'); card.dataset.metric = key;
+  const copy = node('div',''); copy.append(node('strong',''),node('small',''));
+  const button = node('button','','Configure'); button.type = 'button';
+  button.onclick = () => openMetric(key); card.append(copy,button); el('grafana-metrics').append(card);
+}
+for (const [key,[label]] of Object.entries(metricPresets)) el('metric-preset').add(new Option(label,key));
+function closeMetric() { if (metricBusy) return; metricSession++; metricDialog.close(); metricForm.reset(); metricKey=''; }
+el('metric-back').onclick = closeMetric;
+metricDialog.oncancel = e => { e.preventDefault(); closeMetric(); };
+async function metricRequest(action, key, metric) {
+  const body = {id:'grafana',action};
+  if (key) body.key = key;
+  if (metric) body.metric = metric;
+  const response = await fetch('/api/sources',{method:'POST',credentials:'same-origin',referrerPolicy:'same-origin',
+    headers:{'Content-Type':'application/json','X-Meter-Dashboard':'1'},body:JSON.stringify(body)});
+  if (!response.ok) throw Error();
+  return action === 'clear' ? {} : response.json();
+}
+async function openMetric(key) {
+  if (phone || metricBusy || sourceStates?.grafana !== 'connected') return;
+  metricKey=key; const session=++metricSession, saved=grafanaMetrics[key];
+  metricForm.reset();
+  el('metric-title').textContent=`Configure ${widgetName(key)}`;
+  for (const field of ['name','uid','query','unit']) el('metric-'+field).value=saved?.[field] || '';
+  el('metric-datasource').replaceChildren(new Option('Enter datasource UID manually',''));
+  el('metric-feedback').textContent='Loading datasources…'; el('metric-value').textContent='—';
+  el('metric-clear').disabled=!saved; metricDialog.showModal();
+  try {
+    const data=await metricRequest('list');
+    if (session !== metricSession) return;
+    for (const ds of data.datasources || []) if (typeof ds.uid === 'string' && typeof ds.name === 'string') el('metric-datasource').add(new Option(ds.name,ds.uid));
+    el('metric-datasource').value=[...el('metric-datasource').options].some(o=>o.value===el('metric-uid').value) ? el('metric-uid').value : '';
+    el('metric-feedback').textContent='Choose a datasource or enter its UID.';
+  } catch { if (session===metricSession) el('metric-feedback').textContent='Could not list datasources. Enter a UID manually.'; }
+}
+el('metric-datasource').onchange=()=> { el('metric-uid').value=el('metric-datasource').value; el('metric-value').textContent='—'; };
+el('metric-uid').oninput=()=> { el('metric-datasource').value=''; };
+el('metric-preset').onchange=()=> {
+  const preset=metricPresets[el('metric-preset').value];
+  if (preset) { el('metric-query').value=preset[1]; el('metric-unit').value=preset[2]; }
+  el('metric-value').textContent='—';
+};
+metricForm.addEventListener('input',e=> { el('metric-value').textContent='—'; if (e.target.id==='metric-query') el('metric-preset').value=''; });
+async function changeMetric(action) {
+  if (phone || metricBusy || !metricKey) return;
+  if (action !== 'clear' && !metricForm.reportValidity()) return;
+  const key=metricKey, metric=Object.fromEntries(['uid','name','query','unit'].map(field=>[field,el('metric-'+field).value.trim()]));
+  if (action !== 'clear' && (!/^[ -~]{1,20}$/.test(metric.name) || !metric.uid || !metric.query || metric.unit.length > 10)) {
+    el('metric-feedback').textContent='Enter a name of 1–20 ASCII characters, datasource UID and query. Units can contain up to 10 characters.'; return;
+  }
+  metricBusy=true;
+  const controls=[...metricForm.querySelectorAll('button,input,textarea,select')];
+  controls.forEach(n=>n.disabled=true); el('metric-back').disabled=true;
+  el('metric-feedback').textContent=action==='preview' ? 'Running query…' : action==='save' ? 'Saving metric…' : 'Clearing metric…';
+  ++refreshSequence;
+  try {
+    const result=await metricRequest(action,key,action==='clear' ? null : metric);
+    if (action!=='clear' && typeof result.value!=='string') throw Error();
+    if (action==='clear') { delete grafanaMetrics[key]; metricForm.reset(); el('metric-value').textContent='—'; }
+    else { el('metric-value').textContent=result.value; if (action==='save') grafanaMetrics[key]=metric; }
+    el('metric-feedback').textContent=action==='save' ? 'Metric saved.' : action==='clear' ? 'Metric cleared.' : 'Live query result';
+    tileSignature=null; render();
+  } catch { el('metric-feedback').textContent='Could not '+action+' metric. Check Grafana access and query, then retry.'; }
+  finally {
+    metricBusy=false; controls.forEach(n=>n.disabled=false); el('metric-back').disabled=false;
+    el('metric-clear').disabled=!grafanaMetrics[key];
+  }
+}
+metricForm.onsubmit=e=> { e.preventDefault(); changeMetric('save'); };
+el('metric-preview').onclick=()=>changeMetric('preview');
+el('metric-clear').onclick=()=>changeMetric('clear');
+
 // Only status strings are read back. Configuration never enters cards or storage.
 let sourceStates = null, sourceId = '', sourceBusy = false;
 const sourceDialog = el('source-dialog'), sourceForm = el('source-form');
@@ -593,17 +699,9 @@ const sourceDefinitions = {
   azure:{name:'Azure',help:'Uses the existing Azure CLI login on this computer (az login). Leave subscription blank to use the current subscription.',fields:[['subscription','Subscription GUID (optional)','text'],['budget','Monthly budget (optional)','text']]},
   aws:{name:'AWS',help:'Uses an existing AWS profile via aws configure export-credentials, or the companion’s environment. Leave profile blank to use the default.',fields:[['profile','AWS profile (optional)','text'],['budget','Monthly budget (optional)','text']]}
 };
-const sourceMarks = {
-  agents:'<rect x="4" y="6" width="16" height="14" rx="4"/><path d="M12 2v4M8 11v3m8-3v3M9 17h6"/>',
-  grafana:'<path d="M20 9a9 9 0 1 0-3 11M20 4l-1 6-6-1M16 12a4 4 0 1 0-4 4"/>',
-  trello:'<rect x="3" y="3" width="18" height="18" rx="3"/><path d="M8 7v10M16 7v6" stroke-width="3"/>',
-  azure:'<path d="m9 3-7 17h8l5-8M12 3l10 17H11l6-3z"/>',
-  aws:'<path d="M3 16c5 5 12 5 18 0m-5 0h5v5M5 12l3-7 3 7m-5-2h4m4-5v7h5"/>'
-};
 function sourceLogo(id) {
   const logo = node('span','source-logo source-'+id);
   logo.setAttribute('aria-hidden','true');
-  logo.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">'+sourceMarks[id]+'</svg>';
   return logo;
 }
 for (const [id,def] of Object.entries(sourceDefinitions)) {
@@ -619,7 +717,9 @@ for (const [id,def] of Object.entries(sourceDefinitions)) {
   const info = node('p','',phone ? 'Manage this connection on your paired computer. Arrange its pages under Widgets.' : def.help);
   const manage = node('button','','Disconnect '+def.name); manage.type='button'; manage.hidden=phone;
   manage.onclick=() => openSource(id,true);
-  card.append(heading,info,manage); el('sources-settings').append(card);
+  card.append(heading,info,manage);
+  if (id==='grafana') card.append(el('grafana-metrics'));
+  el('sources-settings').append(card);
 }
 function renderSources() {
   let available = false;
@@ -631,6 +731,7 @@ function renderSources() {
     el(id+'-status').textContent = ({connected:'Connected',error:'Check access',loading:'Loading…'})[state] || '';
     available ||= add;
   }
+  renderMetricCards();
   return available;
 }
 function closeSource() {
@@ -642,6 +743,7 @@ function openSource(id,disconnect) {
   sourceId = id; sourceForm.reset(); el('source-fields').replaceChildren(); el('source-feedback').textContent='';
   const def = sourceDefinitions[id];
   el('source-title').textContent = (disconnect ? 'Disconnect ' : 'Connect ')+def.name;
+  el('source-title').prepend(sourceLogo(id));
   el('source-help').textContent = disconnect ? 'Remove this connection from the companion. Its display pages can be removed under Widgets.' : def.help;
   sourceForm.dataset.disconnect = String(disconnect);
   el('source-save').textContent = disconnect ? 'Disconnect' : 'Connect '+def.name;
@@ -778,13 +880,14 @@ async function refresh() {
     panels = data.devices;
     clockState = data.clockodo;
     sourceStates = data.sources && typeof data.sources === 'object' ? data.sources : null;
+    grafanaMetrics = !phone && data.grafanaMetrics && typeof data.grafanaMetrics === 'object' ? data.grafanaMetrics : {};
     companionGithub = !phone && data.github;
     renderCompanion(data.companion);
     reconcileLayouts();
     if (!current()) { selected = (panels.find(d => d.online) || panels[0])?.id || ''; edited = false; }
     el('panel').replaceChildren(...panels.map(d => new Option(`${d.address.replace(/^::ffff:/,'')} · ${d.id.slice(-4)}${d.online?'':' (offline)'}`, d.id, false, d.id === selected)));
     render();
-  } catch { if (sequence !== refreshSequence || ended) return; panels = []; sourceStates=null; if (sourceDialog.open) closeSource(); companionGithub=null; renderCompanion(null); render(); el('feedback').textContent = phone ? 'Display unavailable. Check your Wi-Fi connection.' : 'Companion unavailable. Check that the local service is running.'; }
+  } catch { if (sequence !== refreshSequence || ended) return; panels = []; sourceStates=null; grafanaMetrics={}; if (sourceDialog.open) closeSource(); companionGithub=null; renderCompanion(null); render(); el('feedback').textContent = phone ? 'Display unavailable. Check your Wi-Fi connection.' : 'Companion unavailable. Check that the local service is running.'; }
 }
 el('panel').onchange = e => {selected=e.target.value;edited=false;render();};
 el('brightness').oninput = () => {edited=true;el('level').textContent=`${el('brightness').value}%`;};

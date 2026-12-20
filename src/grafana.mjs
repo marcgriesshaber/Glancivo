@@ -60,9 +60,13 @@ function alerts(data) {
     throw Error('Unavailable');
   }
   const count = data.filter(a => a.status.state === 'active').length;
-  return widget(String(count), 'Active alerts', 'Grafana Alertmanager', 'Suppressed alerts excluded');
+  const active = data.filter(a => a.status.state === 'active');
+  const severity = active.some(a => typeof a.labels?.severity === 'string');
+  const countSeverity = level => active.filter(a => typeof a.labels?.severity === 'string' && a.labels.severity.toLowerCase() === level).length;
+  return widget(String(count), '', severity ? `${countSeverity('critical')} critical` : '',
+    severity ? `${countSeverity('warning')} warning` : '');
 }
-function metric(data, unit) {
+function metric(data, unit, name) {
   if (data?.status !== 'success') throw Error('Unavailable');
   const {resultType, result} = data.data ?? {};
   const sample = resultType === 'scalar' ? result :
@@ -75,16 +79,18 @@ function metric(data, unit) {
   for (let precision = 5; value.length > 12 && precision >= 0; precision--) {
     value = number.toExponential(precision);
   }
-  return widget(value, 'Prometheus instant', unit, 'Latest query result');
+  return widget(value, text(name, 20), text(unit, 10));
 }
 
-/** Read independent Grafana summaries. Failed resources are omitted, never guessed. */
-export async function readGrafana({url, token = '', uid = '', query = '', unit = ''} = {}) {
-  if (typeof url !== 'string' || !url || [token, uid, query, unit].some(x => typeof x !== 'string') ||
-      url.length > 4096 || token.length > 4096 || /[^\x21-\x7e]/.test(token) ||
-      (uid && !/^[A-Za-z0-9_-]{1,256}$/.test(uid)) || query.length > 16384 || unit.length > 256 || Boolean(uid) !== Boolean(query)) {
+function validateConnection({url, token = ''} = {}) {
+  if (typeof url !== 'string' || !url || typeof token !== 'string' ||
+      url.length > 4096 || token.length > 4096 || /[^\x21-\x7e]/.test(token)) {
     throw Error('Invalid Grafana configuration');
   }
+  return {url, token};
+}
+async function connect(config) {
+  const {url, token} = validateConnection(config);
   let base;
   try { base = new URL(url); } catch { throw Error('Invalid Grafana URL'); }
   if (!['http:', 'https:'].includes(base.protocol) || base.username || base.password || base.search || base.hash ||
@@ -97,22 +103,58 @@ export async function readGrafana({url, token = '', uid = '', query = '', unit =
       lookup(hostname, {all: true}),
       new Promise((_, reject) => signal.addEventListener('abort', () => reject(Error('Unavailable')), {once: true})),
     ]);
-  } catch { return {}; }
+  } catch { return null; }
   if (base.protocol === 'http:' && (!addresses.length || addresses.some(a =>
     token ? addressKind(a.address) !== 'loopback' : addressKind(a.address) === 'public'))) {
     throw Error('HTTP requires private LAN; bearer requires HTTPS or loopback');
   }
   base.pathname = base.pathname.replace(/\/+$/, '') + '/';
+  return {base, token, addresses, signal};
+}
+
+/** Read independent Grafana summaries. Failed resources are omitted, never guessed. */
+export async function readGrafana(config = {}) {
+  validateConnection(config);
+  const slots = ['', '2', '3', '4'].map((suffix, index) => {
+    const {['uid' + suffix]: uid = '', ['query' + suffix]: query = '',
+      ['unit' + suffix]: unit = '', ['name' + suffix]: name = ''} = config;
+    if ([uid, query, unit, name].some(x => typeof x !== 'string') ||
+        (uid && !/^[A-Za-z0-9_-]{1,256}$/.test(uid)) || query.length > 16384 ||
+        unit.length > 256 || name.length > 256 || Boolean(uid) !== Boolean(query)) {
+      throw Error('Invalid Grafana configuration');
+    }
+    return {uid, query, unit, name, key: ['Q', 'X', 'Y', 'Z'][index], index};
+  });
+  const connection = await connect(config);
+  if (!connection) return {};
+  const {base, token, addresses, signal} = connection;
+  const clean = value => token ? value.split(token).join('') : value;
   const result = {};
   const read = async (key, path, convert) => {
     try { result[key] = convert(await getJSON(new URL(path, base), token, addresses, signal)); }
     catch { /* No response bodies, credentials, URLs or server errors escape. */ }
   };
   const tasks = [read('G', 'api/alertmanager/grafana/api/v2/alerts?active=true&silenced=false&inhibited=false', alerts)];
-  if (uid && query) {
-    tasks.push(read('Q', `api/datasources/proxy/uid/${encodeURIComponent(uid)}/api/v1/query?${new URLSearchParams({query})}`,
-      data => metric(data, token ? unit.split(token).join('') : unit)));
+  for (const {uid, query, unit, name, key, index} of slots) {
+    if (uid && query) tasks.push(read(key,
+      `api/datasources/proxy/uid/${encodeURIComponent(uid)}/api/v1/query?${new URLSearchParams({query})}`,
+      data => metric(data, clean(unit), text(clean(name), 20) || `Metric ${index + 1}`)));
   }
   await Promise.all(tasks);
   return result;
+}
+
+/** Discover Prometheus datasources without returning server errors or credentials. */
+export async function listGrafana(config = {}) {
+  const connection = await connect(config);
+  if (!connection) return [];
+  const {base, token, addresses, signal} = connection;
+  try {
+    const data = await getJSON(new URL('api/datasources', base), token, addresses, signal);
+    if (!Array.isArray(data)) return [];
+    return data.filter(item => item?.type === 'prometheus' &&
+      typeof item.uid === 'string' && /^[A-Za-z0-9_-]{1,256}$/.test(item.uid) &&
+      typeof item.name === 'string' && (!token || (!item.uid.includes(token) && !item.name.includes(token))))
+      .map(({uid, name}) => ({uid, name}));
+  } catch { return []; }
 }

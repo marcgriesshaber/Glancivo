@@ -31,14 +31,16 @@ Update **both** the companion and firmware. On your computer open **Account → 
 | Source | What you need | Display | Minimum refresh interval |
 | --- | --- | --- | --- |
 | [AI Agents](AGENTS.md) | Install the Hermes observer plugin or provide compatible JSON endpoints | Active sessions, pending human input, completed Kanban tasks and tool activity | 10 seconds |
-| [Grafana](GRAFANA.md) | Instance URL including any subpath; read-only service account token unless anonymous. Optional Prometheus UID and single-value PromQL | Active alerts and one metric | 1 minute |
-| [Trello](TRELLO.md) | Personal iCalendar links, one per board | Due today and next deadline (UTC), not undated cards | 5 minutes |
+| [Grafana](GRAFANA.md) | Instance URL including any subpath; read-only service account token unless anonymous. Optional Prometheus UID and single-value PromQL | Active alerts and up to four independent metrics | 1 minute |
+| [Trello](TRELLO.md) | Personal iCalendar links, one per board | Due today and next deadline in the companion computer's local time, not undated cards | 5 minutes |
 | [Azure](CLOUD-COSTS.md) | `az login` as the companion user; optional subscription ID | Actual cost this month and optional budget | 1 hour |
 | [AWS](CLOUD-COSTS.md) | AWS environment credentials or signed-in AWS CLI v2 profile | Unblended cost this month and optional budget | 6 hours |
 
 Cloud data is queried directly over HTTPS. The CLI only supplies credentials. Enter a positive monthly limit in the billing currency to enable the budget bar. These local limits do not change provider budgets. **AWS may charge per Cost Explorer request**, including connection checks. After connection, a source refreshes only when a paired display requests one of its pages. Actual cadence depends on display polling. Recent relative charts use up to 16 observed samples in memory; no estimated agent progress is shown.
 
-Source settings, including private calendar URLs and tokens, are saved **unencrypted** in the local companion state directory (owner-only file mode on POSIX; protect the account directory on Windows). They are not sent back to browsers or panels. Disconnect under Account to delete the saved connection. A failed refresh marks previous readings as cached. Unreported fields are unavailable, not zero.
+On the desktop, open **Account → Grafana** or **Configure** on a Grafana metric tile. Choose a Prometheus source, preset or custom query, title and unit. Preview the value before saving. Add each metric separately to your lineup. The phone can arrange pages but cannot edit queries.
+
+Source settings, including private calendar URLs and tokens, are saved **unencrypted** in the local companion state directory (owner-only file mode on POSIX; protect the account directory on Windows). Tokens and calendar URLs are not sent back to browsers or panels. The desktop editor can read metric names, units, datasource UIDs and queries; never put secrets in them. Disconnect under Account to delete the saved connection. A failed refresh marks previous readings as cached. Unreported fields are unavailable, not zero.
 
 ## Clockodo widgets
 

@@ -5,7 +5,11 @@ import os, subprocess, sys, tempfile
 
 sim = Path(sys.argv[1]).resolve()
 sprite = Path(__file__).resolve().parents[1] / 'public/tiles.webp'
-canvas = Image.open(sprite).convert('RGB')
+canvas = Image.open(sprite).convert('RGBA')
+for col,name in enumerate(('agents','grafana','trello','azure','aws'),13):
+    mark = Image.open(Path(__file__).parent/'marks'/f'{name}.png')
+    assert mark.size == (140,140)
+    canvas.paste(mark,(140*col,420))
 assert canvas.size == (3920,560)
 with tempfile.TemporaryDirectory() as tmp:
     script = Path(tmp)/'events.txt'
@@ -25,4 +29,6 @@ with tempfile.TemporaryDirectory() as tmp:
             corner = tile.getpixel((4,4))
             assert isinstance(corner, tuple) and (sum(corner) > 384) == (row == 3)
             canvas.paste(tile.resize((140,140),Image.Resampling.LANCZOS),(140*col,140*row))
-canvas.save(sprite,quality=72,method=6)
+# Keep the phone's embedded sprite below the 128 KiB fixture limit.
+canvas.save(sprite,quality=59,method=6)
+assert sprite.stat().st_size < 131072

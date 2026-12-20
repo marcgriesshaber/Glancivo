@@ -5,6 +5,7 @@ import {readTrello} from '../src/trello.mjs';
 // Synthetic calendar capability, never a real URL or account secret.
 const link = 'https://trello.com/calendar/' + 'a'.repeat(24) + '/fixture-member/fixture-secret.ics';
 const second = link.replace('fixture-member', 'other-member');
+process.env.TZ = 'Etc/UTC';
 const now = Date.parse('2026-12-20T12:00:00Z');
 const ics = (...events) => ['BEGIN:VCALENDAR', 'VERSION:2.0', ...events.map(e => `BEGIN:VEVENT\n${e}\nEND:VEVENT`), 'END:VCALENDAR'].join('\r\n');
 const event = (end, extra = '') => `DTEND:${end}\n${extra || 'SUMMARY:PRIVATE CARD'}`;
@@ -31,14 +32,16 @@ function safe(result) {
 }
 const failed = r => { safe(r); assert.equal(r.U.label, 'Trello unavailable'); assert.equal(r.U.value, '--'); };
 
-test('real end dates, UTC today boundaries, overdue today, future and no title leaks', async t => {
+test('real end dates, local today boundaries, overdue today, future and no title leaks', async t => {
   const calls = setup(t, ics(
     event('20261220T000000Z'), event('20261220T115959Z'),
     event('20261220T130000Z', 'DTSTART:20261218T090000Z\nUID:one\nSUMMARY:PRIVATE'),
     event('20261221T000000Z'), event('20261219T235959Z'),
     'DTSTART:20261220T140000Z\nSUMMARY:PRIVATE START ONLY'));
   const r = safe(await readTrello({feed:link}));
-  assert.equal(r.U.value, '3'); assert.equal(r.V.detail, '2026-12-20'); assert.equal(r.V.note, '13:00 UTC');
+  assert.equal(r.U.value, '3'); assert.equal(r.U.label, 'Cards'); assert.equal(r.U.detail, '2 past due today');
+  assert.equal(r.U.note, 'Next at 13:00'); assert.equal(r.V.value, '13:00');
+  assert.equal(r.V.label, 'Today'); assert.equal(r.V.detail, 'In 1h');
   assert.equal(calls.length, 1);
   assert.equal(calls[0].url, link);
   assert.equal(calls[0].options.method, 'GET'); assert.equal(calls[0].options.redirect, 'error');
@@ -51,7 +54,7 @@ test('explicit DUE beats start and end; all-day end is exclusive and all-day rem
   setup(t, ics('DTSTART;VALUE=DATE:20261219\nDTEND;VALUE=DATE:20261221',
     'DTSTART:20261218T000000Z\nDTEND:20261223T000000Z\nDUE:20261221T110000Z'));
   const r = safe(await readTrello({feed:link}));
-  assert.equal(r.U.value, '1'); assert.equal(r.V.detail, '2026-12-20'); assert.equal(r.V.note, 'All day (UTC)');
+  assert.equal(r.U.value, '1'); assert.equal(r.V.value, 'All day'); assert.equal(r.V.label, 'Today'); assert.equal(r.V.detail, 'Due today');
 });
 
 test('statuses, alarms, folded properties, explicit UTC parameters and UID deduplication', async t => {
@@ -71,9 +74,9 @@ test('unconfigured, valid empty, start-only and past-only calendars are distinct
   for (const feed of ['', ' \r\n ']) assert.equal(safe(await readTrello({feed})).U.label, 'Connect Trello');
   assert.equal(calls.length, 0);
   let r = safe(await readTrello({feed:link}));
-  assert.equal(r.U.value, '0'); assert.equal(r.V.label, 'No upcoming deadline');
+  assert.equal(r.U.value, '0'); assert.equal(r.V.value, 'None');
   globalThis.fetch = async () => new Response(ics(event('20261219T000000Z'), 'DTSTART:20261220T190000Z'));
-  r = safe(await readTrello({feed:link})); assert.equal(r.U.value, '0'); assert.equal(r.V.value, '--');
+  r = safe(await readTrello({feed:link})); assert.equal(r.U.value, '0'); assert.equal(r.V.value, 'None');
 });
 
 test('strict URL validation rejects every input before any request', async t => {
@@ -154,5 +157,64 @@ test('one bounded timeout covers stalled request and stalled response body', asy
     const pending = readTrello({feed:link});
     await new Promise(resolve => setImmediate(resolve));
     fire(); failed(await pending); assert.ok(requestedSignal.aborted);
+  }
+});
+
+test('local calendar boundaries follow the system zone across short and long DST days', async t => {
+  setup(t);
+  t.after(() => { process.env.TZ = 'Etc/UTC'; });
+  process.env.TZ = 'America/New_York';
+  const cases = [
+    // Spring day is 23 hours; next midnight is 04:00Z.
+    ['2026-03-08T05:30:00Z', ['20260308T045959Z', '20260308T050000Z', '20260309T035959Z', '20260309T040000Z'], '23:59', 'In 22h 30m'],
+    // Autumn day is 25 hours; next midnight is 05:00Z.
+    ['2026-11-01T04:30:00Z', ['20261101T035959Z', '20261101T040000Z', '20261102T045959Z', '20261102T050000Z'], '23:59', 'In 1d'],
+  ];
+  for (const [instant, ends, time, relative] of cases) {
+    Date.now = () => Date.parse(instant);
+    globalThis.fetch = async () => new Response(ics(...ends.map(end => event(end))));
+    const r = safe(await readTrello({feed:link}));
+    assert.equal(r.U.value, '2'); assert.equal(r.U.detail, '1 past due today');
+    assert.equal(r.V.label, 'Today'); assert.equal(r.V.value, time);
+    assert.equal(r.V.detail, relative);
+  }
+});
+
+test('DST clock jumps and repeats use local display time and elapsed remaining time', async t => {
+  setup(t);
+  t.after(() => { process.env.TZ = 'Etc/UTC'; });
+  process.env.TZ = 'America/New_York';
+  for (const [instant, end, time] of [
+    ['2026-03-08T06:30:00Z', '20260308T073000Z', '03:30'],
+    ['2026-11-01T05:30:00Z', '20261101T063000Z', '01:30'],
+  ]) {
+    Date.now = () => Date.parse(instant);
+    globalThis.fetch = async () => new Response(ics(event(end)));
+    const r = safe(await readTrello({feed:link}));
+    assert.equal(r.V.value, time); assert.equal(r.V.detail, 'In 1h');
+  }
+});
+
+test('all-day dates stay timezone neutral and timed deadlines use local today and tomorrow', async t => {
+  setup(t);
+  t.after(() => { process.env.TZ = 'Etc/UTC'; });
+  for (const [zone, instant] of [
+    ['America/Los_Angeles', '2026-12-21T07:30:00Z'],
+    ['Pacific/Kiritimati', '2026-12-20T09:30:00Z'],
+  ]) {
+    process.env.TZ = zone;
+    Date.now = () => Date.parse(instant);
+    globalThis.fetch = async () => new Response(ics('DTEND;VALUE=DATE:20261221', 'DUE;VALUE=DATE:20261221'));
+    let r = safe(await readTrello({feed:link}));
+    assert.equal(r.U.value, '1'); assert.equal(r.V.value, 'All day'); assert.equal(r.V.label, 'Today');
+    globalThis.fetch = async () => new Response(ics('DUE;VALUE=DATE:20261221'));
+    r = safe(await readTrello({feed:link}));
+    assert.equal(r.U.value, '0'); assert.equal(r.V.label, 'Tomorrow');
+    const tomorrow = new Date(2026, 11, 21, 15, 30).toISOString().replace(/[-:]/g, '').replace('.000', '');
+    globalThis.fetch = async () => new Response(ics(event(tomorrow)));
+    r = safe(await readTrello({feed:link}));
+    assert.equal(r.V.value, '15:30'); assert.equal(r.V.label, 'Tomorrow');
+    assert.equal(r.U.note, 'Tomorrow at 15:30');
+    assert.doesNotMatch(JSON.stringify(r), /UTC|Calendar deadlines/);
   }
 });

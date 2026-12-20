@@ -4,7 +4,7 @@
 
 int main(void)
 {
-    const char *keys = "EIJLGQUVNO";
+    const char *keys = "EIJLGQUVNOXYZ";
     for (unsigned i = 0; keys[i]; ++i) {
         char wire[256];
         meter_widget_data_t out = {0};

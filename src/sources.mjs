@@ -2,14 +2,24 @@ import {readFileSync, writeFileSync, renameSync, rmSync} from 'node:fs';
 import {randomUUID} from 'node:crypto';
 import {join} from 'node:path';
 import {readAgents} from './agents.mjs';
-import {readGrafana} from './grafana.mjs';
+import {readGrafana,listGrafana} from './grafana.mjs';
 import {readTrello} from './trello.mjs';
 import {readCloud} from './cloud-costs.mjs';
 
 // A billable Cost Explorer call should never run at display polling frequency.
+const metricKeys = ['Q','X','Y','Z'];
+const fields = ['name','uid','query','unit'];
+const suffix = key => ['', '2','3','4'][metricKeys.indexOf(key)];
+function persist(path,config) {
+  const tmp = path+'.'+randomUUID();
+  try {
+    writeFileSync(tmp,JSON.stringify(config),{flag:'wx',mode:0o600});
+    renameSync(tmp,path);
+  } finally { rmSync(tmp,{force:true}); }
+}
 const definitions = {
   agents: {keys:'EIJL', fields:['url','token'], seconds:10, read:readAgents},
-  grafana: {keys:'GQ', fields:['url','token','uid','query','unit'], seconds:60, read:readGrafana},
+  grafana: {keys:'GQXYZ', fields:['url','token',...metricKeys.flatMap(k=>fields.map(f=>f+suffix(k)))], seconds:60, read:readGrafana},
   trello: {keys:'UV', fields:['feed'], seconds:300, read:readTrello},
   azure: {keys:'N', fields:['subscription','budget'], seconds:3600, read:async c=>({N:await readCloud('azure',c)})},
   aws: {keys:'O', fields:['profile','budget'], seconds:21600, read:async c=>({O:await readCloud('aws',c)})},
@@ -43,19 +53,13 @@ export function createSources({stateDirectory,clock=Date.now,readers={}}) {
     s.busy = true;
     try {
       const tiles = await s.read(config);
-      if (save && s.id === 'grafana' && config.query && !tiles.Q) return false;
+      if (save && s.id === 'grafana' && metricKeys.some(k=>config['query'+suffix(k)] && !tiles[k])) return false;
       if (s.version !== version || ![...s.def.keys].some(k => tiles[k]?.value && tiles[k].value !== '--')) return false;
-      if (save) {
-        const tmp = s.path+'.'+randomUUID();
-        try {
-          writeFileSync(tmp,JSON.stringify(config),{flag:'wx',mode:0o600});
-          renameSync(tmp,s.path);
-        } finally { rmSync(tmp,{force:true}); }
-      }
+      if (save) persist(s.path,config);
       // Only consecutive measured samples, never extrapolate from a single value.
       if (save || s.status === 'error') s.history = {};
       s.history ??= {};
-      for (const key of 'EIJLGQ') {
+      for (const key of 'EIJLGQXYZ') {
         const tile = tiles[key];
         const value = Number(tile?.value);
         if (!Number.isFinite(value)) { delete s.history[key]; continue; }
@@ -63,8 +67,12 @@ export function createSources({stateDirectory,clock=Date.now,readers={}}) {
         series.push(value);
         if (series.length > 16) series.shift();
         const low = Math.min(0,...series), range = Math.max(0,...series)-low;
-        if (series.length > 1 && range > 0) {
+        if (series.length > 1 && range > 0 && Number.isFinite(range)) {
           tile.chart = series.map(n=>Math.round(9*((n-low)/range))).join('');
+          if (metricKeys.includes(key)) {
+            const fmt = n=>String(Number(n.toPrecision(4)));
+            tile.note = `Low ${fmt(Math.min(...series))}   High ${fmt(Math.max(...series))}`;
+          }
         }
       }
       Object.assign(s,{config,tiles,status:'connected',next:clock()+s.def.seconds*1000});
@@ -82,6 +90,40 @@ export function createSources({stateDirectory,clock=Date.now,readers={}}) {
   }
   return {
     status:()=>Object.fromEntries([...slots].map(([id,s])=>[id,s.status])),
+    metrics() {
+      const c = slots.get('grafana').config ?? {};
+      return Object.fromEntries(metricKeys.filter(k=>c['query'+suffix(k)]).map(k=>[k,
+        Object.fromEntries(fields.map(f=>[f,c[f+suffix(k)] ?? '']))]));
+    },
+    async metric({id,action,key,metric}) {
+      const s = slots.get('grafana'), config = s.config;
+      if (id !== 'grafana' || !config) throw Error();
+      const auth = {url:config.url,token:config.token};
+      if (action === 'list') return {datasources:await listGrafana(auth)};
+      if (!metricKeys.includes(key) || !['save','preview','clear'].includes(action)) throw Error();
+      const next = {...config};
+      for (const f of fields) delete next[f+suffix(key)];
+      let tile;
+      if (action !== 'clear') {
+        const values = validate({fields},metric);
+        if (!values.uid || !values.query || values.name?.length > 20 || values.unit?.length > 10) throw Error();
+        for (const [f,v] of Object.entries(values)) next[f+suffix(key)] = v;
+        // Only query the edited metric. An unrelated broken panel must not block editing.
+        tile = (await s.read({...auth,...values})).Q;
+        if (!tile || s.config !== config) throw Error();
+        if (!values.name) tile.label = 'Metric '+(metricKeys.indexOf(key)+1);
+        if (action === 'preview') return {value:tile.value};
+      }
+      persist(s.path,next);
+      ++s.version;
+      s.config = next;
+      s.busy = false;
+      s.tiles ??= {};
+      delete s.history?.[key];
+      if (tile) { s.tiles[key]=tile; s.status='connected'; }
+      else delete s.tiles[key];
+      return {value:tile?.value ?? ''};
+    },
     async change({id,config,disconnect}) {
       const s = slots.get(id);
       if (!s) return false;
@@ -102,7 +144,8 @@ export function createSources({stateDirectory,clock=Date.now,readers={}}) {
         if (s.config && !s.busy && clock() >= s.next) void refresh(s,s.config,false);
         for (const key of keys) {
           const tile = s.tiles?.[key];
-          const reason = {off:'Connect on computer',error:'Check source access',loading:'Refreshing',connected:'Not reported'}[s.status];
+          const reason = metricKeys.includes(key) && s.config && !s.config['query'+suffix(key)] ? 'Set up metric on computer' :
+            {off:'Connect on computer',error:'Check source access',loading:'Refreshing',connected:'Not reported'}[s.status];
           result[key] = tile ? {...tile,stale:s.status==='error' || tile.stale} : {value:'--',label:reason,detail:'Companion / Account'};
         }
       }

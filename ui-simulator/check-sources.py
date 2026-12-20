@@ -8,24 +8,24 @@ from PIL import Image, ImageDraw
 sim, output = Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve()
 output.mkdir(parents=True, exist_ok=True)
 env = {**os.environ, 'SDL_VIDEODRIVER': 'dummy'}
-keys = 'EIJLGQUVNO'
+keys = 'EIJLGQUVNOXYZ'
 for key in keys:
     subprocess.run([str(sim), '--page', 'widget-' + key, '--screenshot', str(output / f'{key}.bmp')],
                    env=env, check=True, stdout=subprocess.DEVNULL)
     Image.open(output / f'{key}.bmp').save(output / f'{key}.png')
 lineup = 'rbpviahmngctoldxFBHRPMCSATzDWK' + keys
-assert len(lineup) == 40
+assert len(lineup) == 43
 # Load each fixture, then apply the full order, tap through every page and Settings.
 events = []
 tick = 100
-for i in range(35):
+for i in range(len(lineup)-5):
     events.append(f'{tick} page {110+i}')
     tick += 20
 events.append(f'{tick} remote pages-{lineup}')
-for i in range(41):
+for i in range(len(lineup)+1):
     tick += 30
     events.append(f'{tick} shot {output}/lineup-{i}.bmp')
-    if i < 40:
+    if i < len(lineup):
         tick += 30
         events.append(f'{tick} down 240,190')
         tick += 30
@@ -47,14 +47,14 @@ for i, key in enumerate(keys, 30):
     assert a.crop((25, 70, 455, 440)).tobytes() == b.crop((25, 70, 455, 440)).tobytes(), key
 subprocess.run([str(sim), '--page', 'settings', '--screenshot', str(output / 'settings.bmp')],
                env=env, check=True, stdout=subprocess.DEVNULL)
-assert Image.open(output / 'settings.bmp').convert('RGB').crop((25, 70, 455, 440)).tobytes() == Image.open(output / 'lineup-40.bmp').convert('RGB').crop((25, 70, 455, 440)).tobytes()
+assert Image.open(output / 'settings.bmp').convert('RGB').crop((25, 70, 455, 440)).tobytes() == Image.open(output / f'lineup-{len(lineup)}.bmp').convert('RGB').crop((25, 70, 455, 440)).tobytes()
 # Countdown text can advance while cycling, so compare the quota/title region.
 assert Image.open(output / 'lineup-0.bmp').convert('RGB').crop((100, 140, 380, 280)).tobytes() == Image.open(output / 'lineup-wrap.bmp').convert('RGB').crop((100, 140, 380, 280)).tobytes()
 sheet = Image.new('RGB', (480*5, 510*2), '#111318')
 draw = ImageDraw.Draw(sheet)
-for i, key in enumerate(keys):
+for i, key in enumerate(keys[:10]):
     x, y = (i % 5)*480, (i // 5)*510
     sheet.paste(Image.open(output / f'{key}.png'), (x,y))
     draw.text((x+20,y+485), f'{key} - simulator fixture', fill='white')
 sheet.save(output / 'sources-lineup.png')
-print('Ten source captures and all 40 lineup pages passed; Settings remains last.')
+print('13 source captures and all 43 lineup pages passed; Settings remains last.')

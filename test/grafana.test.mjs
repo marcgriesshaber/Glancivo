@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import {readGrafana} from '../src/grafana.mjs';
+import {readGrafana, listGrafana} from '../src/grafana.mjs';
 
 async function fixture(t, handler) {
   const server = http.createServer(handler);
@@ -104,4 +104,72 @@ test('reject unsafe configuration without sending requests', async () => {
     {url:'http://localhost',query:'up'}, {url:'http://localhost',unit:1}]) {
     await assert.rejects(readGrafana(opts), /Invalid Grafana|HTTP requires/);
   }
+});
+
+test('four independent slots use one connection configuration and user-facing fields', async t => {
+  const seen = [];
+  const url = await fixture(t, (req, res) => {
+    assert.equal(req.headers.authorization, 'Bearer fixture-only');
+    const path = new URL(req.url, 'http://fixture');
+    seen.push(path);
+    if (path.pathname.includes('alertmanager')) return json(res, [
+      {status:{state:'active'},labels:{severity:'critical',alertname:'sensitive'}},
+      {status:{state:'active'},labels:{severity:'warning'}},
+      {status:{state:'suppressed'},labels:{severity:'critical'}},
+    ]);
+    if (path.searchParams.get('query') === 'bad') { res.writeHead(403); return res.end('fixture-only'); }
+    json(res, metric('42'));
+  });
+  const config = {url, token:'fixture-only', uid:'p1',query:'up',name:'CPU usage',unit:'percent',
+    uid2:'p2',query2:'bad', uid3:'p3',query3:'sum(up)',name3:'é'.repeat(30),unit3:'x'.repeat(30),
+    uid4:'p4',query4:'up',name4:'fixture-only'};
+  const result = await readGrafana(config);
+  assert.deepEqual(Object.keys(result).sort(), ['G','Q','Y','Z']);
+  assert.deepEqual(result.G, {value:'2',label:'',detail:'1 critical',note:'1 warning',chart:''});
+  assert.deepEqual(result.Q, {value:'42',label:'CPU usage',detail:'percent',note:'',chart:''});
+  assert.equal(result.Y.label, 'e'.repeat(20)); assert.equal(result.Y.detail, 'x'.repeat(10));
+  assert.equal(result.Z.label, 'Metric 4');
+  assert.equal(seen.length, 5); limits(result);
+  assert.doesNotMatch(JSON.stringify(result), /sensitive|fixture-only/);
+  const all = await readGrafana({...config, query2:'up'});
+  assert.deepEqual(Object.keys(all).sort(), ['G','Q','X','Y','Z']);
+  assert.equal(all.X.label, 'Metric 2');
+});
+test('sparse slots and missing severity do not invent extra fields', async t => {
+  const url = await fixture(t, (req,res) => json(res, req.url.includes('alertmanager') ? [] : metric('0')));
+  const result = await readGrafana({url,uid2:'p',query2:'up'});
+  assert.deepEqual(Object.keys(result).sort(), ['G','X']);
+  assert.equal(result.X.label, 'Metric 2'); assert.equal(result.X.note, '');
+  assert.equal(result.G.label, ''); assert.equal(result.G.detail, ''); assert.equal(result.G.note, '');
+  for (const extra of [{uid4:'p'}, {query3:'up'}, {name2:123}, {unit4:null}, {uid2:'..',query2:'up'}]) {
+    await assert.rejects(readGrafana({url,...extra}), /Invalid Grafana/);
+  }
+});
+test('datasource discovery uses authenticated subpath transport and returns only uid and name', async t => {
+  let mode = 'ok';
+  const url = await fixture(t, (req,res) => {
+    assert.equal(req.method, 'GET'); assert.equal(req.headers.authorization, 'Bearer fixture-only');
+    assert.equal(req.url, '/grafana/subpath/api/datasources');
+    if (mode === 'deny') {res.writeHead(401); return res.end('fixture-only');}
+    if (mode === 'invalid') return json(res, {});
+    json(res, [
+      {type:'prometheus',uid:'p1',name:'Primary',url:'sensitive',secureJsonData:{token:'hidden'}},
+      {type:'loki',uid:'logs',name:'Logs'}, {type:'prometheus',uid:'p2',name:'Second'},
+      {type:'prometheus',uid:'bad/uid',name:'Bad'}, {type:'prometheus',uid:'p3'},
+      {type:'prometheus',uid:'p4',name:'fixture-only'}, null,
+    ]);
+  });
+  const config = {url,token:'fixture-only'};
+  assert.deepEqual(await listGrafana(config), [{uid:'p1',name:'Primary'},{uid:'p2',name:'Second'}]);
+  for (mode of ['deny','invalid']) assert.deepEqual(await listGrafana(config), []);
+  await assert.rejects(listGrafana({url:'http://u:secret@localhost'}), /Invalid Grafana URL/);
+});
+test('discovery rejects redirects, oversized bodies and invalid JSON', async t => {
+  let mode;
+  const url = await fixture(t, (_req,res) => {
+    if (mode === 'redirect') {res.writeHead(302,{Location:'/other'}); res.end();}
+    else if (mode === 'size') res.end(' '.repeat(1024*1024+1));
+    else res.end('{');
+  });
+  for (mode of ['redirect','size','json']) assert.deepEqual(await listGrafana({url}), []);
 });

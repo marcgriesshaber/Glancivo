@@ -49,8 +49,21 @@ test('Grafana validates a supplied query even when alerts work',async t=>{
   assert.equal(await s.change({id:'grafana',config:{url:'https://example.invalid/',uid:'test',query:'invalid'}}),false);
   assert.equal(s.status().grafana,'off');
 });
-test('all new pages require signed version 7, and are encrypted even without GitHub',()=>{
-  const key='fixture',nonce='ab'.repeat(16),id='cd'.repeat(8),keys='EIJLGQUVNO';
+test('Grafana preview is transient; edits survive restart without exposing credentials',async t=>{
+  const stateDirectory=state(t), id='grafana', key='X';
+  const s=createSources({stateDirectory,readers:{grafana:async c=>({G:{value:'0'},...(c.query==='up'?{Q:{value:'1'}}:{})})}});
+  assert.ok(await s.change({id,config:{url:'https://example.invalid/',token:'private'}}));
+  const metric={uid:'prom',name:'Health',unit:'',query:'up'};
+  assert.deepEqual(await s.metric({id,key,metric,action:'preview'}),{value:'1'});
+  assert.deepEqual(s.metrics(),{});
+  await s.metric({id,key,metric,action:'save'});
+  await assert.rejects(s.metric({id,key,metric:{...metric,query:'invalid'},action:'save'}));
+  assert.deepEqual(createSources({stateDirectory}).metrics(),{X:metric});
+  await s.metric({id,key,action:'clear'});
+  assert.deepEqual(createSources({stateDirectory}).metrics(),{});
+});
+test('signed version 7/8 gates private pages even without GitHub',()=>{
+  const key='fixture',nonce='ab'.repeat(16),id='cd'.repeat(8),keys='EIJLGQUVNOXYZ';
   const all='rbpviahmngctoldxFBHRPMCSATzDWK'+keys;
   const panels=displaySettings(key,Date.now,{snapshot:()=>({state:'off'})},()=>Object.fromEntries([...keys].map(k=>[k,{value:'7',label:'Private'}])));
   function poll(pages,v,active='r') {
@@ -58,10 +71,11 @@ test('all new pages require signed version 7, and are encrypted even without Git
     return panels.report(nonce,text,settingsProof(key,'report',nonce,text));
   }
   poll('rb',6);assert.equal(panels.enqueue(id,'pages-rE'),400);assert.equal(poll('rE',6),undefined);
-  poll('rb',7);assert.equal(panels.enqueue(id,'pages-'+all),202);assert.equal(panels.list()[0].widgets,7);
-  assert.ok(poll(all,7));
+  assert.ok(poll('rQ',7));assert.equal(panels.enqueue(id,'pages-rX'),400);assert.equal(poll('rX',7),undefined);
+  poll('rb',8);assert.equal(panels.enqueue(id,'pages-'+all),202);assert.equal(panels.list()[0].widgets,8);
+  assert.ok(poll(all,8));
   for(const k of keys) {
-    const sealed=poll('r'+k,7,k)['X-Meter-Widgets'];assert.match(sealed,/^!/);assert.doesNotMatch(sealed,/Private/);
+    const sealed=poll('r'+k,8,k)['X-Meter-Widgets'];assert.match(sealed,/^!/);assert.doesNotMatch(sealed,/Private/);
     if (!process.env.METER_PRIVATE_DECODER) continue;
     const d=spawnSync(process.env.METER_PRIVATE_DECODER,[sealed,key,nonce,'widgets'],{encoding:'utf8'});
     assert.equal(d.status,0);assert.ok(d.stdout.includes(`${k}|0|7|Private`));

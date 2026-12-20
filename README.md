@@ -9,7 +9,7 @@ Track Codex and Claude Code usage, see which pull requests need your review, and
 ## Features
 
 - **Both providers at a glance:** Show Codex and Claude Code together, or use either one on its own. Tap the display for quota windows and reset times.
-- **Choose your display pages:** In [Device settings → Screen lineup](docs/COMPANION-SETUP.md#change-device-settings-in-the-browser), browse 40 widgets grouped by source. Drag or use arrows to reorder. Settings stays last.
+- **Choose your display pages:** In [Device settings → Screen lineup](docs/COMPANION-SETUP.md#change-device-settings-in-the-browser), browse 43 widgets grouped by source. Drag or use arrows to reorder. Settings stays last.
 - **[Agents, monitoring and costs](docs/COMPANION-SETUP.md#additional-read-only-sources):** Connect Hermes, Grafana (including self-hosted), Trello, Azure and AWS without registering a client application.
 - **[Read-only Clockodo](docs/COMPANION-SETUP.md#clockodo-widgets):** See today's hours, your week and progress toward your daily target. Connect with an email and API key on the companion computer.
 - **[Read-only GitHub](docs/COMPANION-SETUP.md#github-widgets):** Connect on desktop or phone to include authorized private and organization repositories. Track Actions, PRs, review requests, issues, contributions and releases without changing anything on GitHub.

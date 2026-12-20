@@ -1,4 +1,4 @@
-"""Synthetic source setup and v7 lineup checks; never contacts a provider."""
+"""Synthetic source setup and v7/v8 metric editor and lineup checks; never contacts a provider."""
 from pathlib import Path
 from urllib.parse import urlsplit, parse_qs
 import os
@@ -19,8 +19,8 @@ configs = {
 }
 
 
-def run(browser, phone=False, no_display=False, legacy=False):
-    device = dict(id='fixture', address='192.0.2.10', widgets=6 if legacy else 7,
+def run(browser, phone=False, no_display=False, legacy=False, v8=False):
+    device = dict(id='fixture', address='192.0.2.10', widgets=6 if legacy else 8 if v8 else 7,
                   pages='rb', online=True, pending=False, flags=65, brightness=75,
                   bindings='np0', count=1, index=1, github={'state': 'connected'})
     states = dict.fromkeys(ids, 'connected' if phone else 'off')
@@ -28,13 +28,17 @@ def run(browser, phone=False, no_display=False, legacy=False):
         id: dict.fromkeys(configs[id], '') if no_display and id in ('azure', 'aws') else configs[id]
         for id in ids
     }
+    if no_display:
+        configurations['grafana'] = {**configs['grafana'], 'uid': '', 'query': '', 'unit': ''}
     page = browser.new_page(viewport={'width': 390 if phone else 1280, 'height': 844 if phone else 960})
     errors, posts = [], []
+    metrics = {}
+    fail_list = False
     fail = False
     page.on('pageerror', lambda e: errors.append(str(e)))
 
     def route(r):
-        nonlocal fail
+        nonlocal fail, fail_list
         u = urlsplit(r.request.url)
         assert u.netloc == 'meter.invalid'
         if u.path == '/api/display-settings':
@@ -47,6 +51,8 @@ def run(browser, phone=False, no_display=False, legacy=False):
                     'github': {'state': 'connected'}, 'clockodo': 'connected'}
             if not legacy:
                 data['sources'] = states
+                if not phone:
+                    data['grafanaMetrics'] = metrics
             return r.fulfill(json=data)
         if u.path == '/api/sources':
             assert not phone and r.request.method == 'POST' and not u.query
@@ -57,6 +63,26 @@ def run(browser, phone=False, no_display=False, legacy=False):
             if fail:
                 fail = False
                 return r.fulfill(status=422, json={'error': 'synthetic-response-must-not-appear'})
+            if 'action' in payload:
+                assert payload['id'] == 'grafana'
+                action = payload['action']
+                if action == 'list':
+                    assert payload == {'id': 'grafana', 'action': 'list'}
+                    if fail_list:
+                        fail_list = False
+                        return r.fulfill(status=503, json={'error': 'synthetic-response-must-not-appear'})
+                    return r.fulfill(json={'datasources': [{'uid': 'prometheus', 'name': 'Production Prometheus'}]})
+                assert payload['key'] in 'QXYZ'
+                if action == 'clear':
+                    assert set(payload) == {'id', 'action', 'key'}
+                    metrics.pop(payload['key'], None)
+                    return r.fulfill(status=204)
+                assert action in ('preview', 'save')
+                assert set(payload) == {'id', 'action', 'key', 'metric'}
+                assert set(payload['metric']) == {'uid', 'name', 'query', 'unit'}
+                if action == 'save':
+                    metrics[payload['key']] = payload['metric']
+                return r.fulfill(json={'value': '42.5'})
             if payload.get('disconnect'):
                 assert payload == {'id': payload['id'], 'disconnect': True}
                 states[payload['id']] = 'off'
@@ -80,6 +106,7 @@ def run(browser, phone=False, no_display=False, legacy=False):
             page.click('#add-toggle')
         page.click('#add-' + id)
         expect(page.locator('#source-dialog')).to_be_visible()
+        expect(page.locator('#source-title .source-'+id)).to_be_visible()
 
     def fill(id):
         for name, value in configurations[id].items():
@@ -101,9 +128,12 @@ def run(browser, phone=False, no_display=False, legacy=False):
     elif phone:
         for id in ids:
             expect(page.locator('#' + id + '-status')).to_have_text('Connected')
-            expect(page.locator('#' + id + '-settings button')).to_be_hidden()
+            for button in page.locator('#' + id + '-settings button').all():
+                expect(button).to_be_hidden()
             expect(page.locator('#add-' + id)).to_be_hidden()
         expect(page.locator('#source-dialog')).to_be_hidden()
+        expect(page.locator('#grafana-metrics')).to_be_hidden()
+        expect(page.locator('#metric-dialog')).to_be_hidden()
         empty()
         states['grafana'] = 'error'
         states['aws'] = 'loading'
@@ -112,7 +142,14 @@ def run(browser, phone=False, no_display=False, legacy=False):
         shot('sources')
     else:
         expect(page.locator('#add-toggle')).to_be_visible()
+        for provider in ids:
+            expect(page.locator('#available-'+provider)).to_be_visible()
         page.click('#add-toggle')
+        for col, provider in enumerate(('agents','grafana','trello','azure','aws'),13):
+            mark = page.locator('#add-'+provider+' .source-logo')
+            expect(mark).to_be_visible()
+            pos = mark.evaluate('n=>getComputedStyle(n).backgroundPositionX')
+            assert abs(float(pos.rstrip('%')) - col*100/27) < .001
         shot('picker')
         open_add('agents')
         fill('agents')
@@ -147,6 +184,71 @@ def run(browser, phone=False, no_display=False, legacy=False):
             expect(page.locator('#available-' + id)).to_be_hidden()
         expect(page.locator('#add-account')).to_be_hidden()
         shot('connected')
+        # The account editor works with no paired display, for all four instances.
+        for index, key in enumerate('QXYZ', 1):
+            page.locator(f'[data-metric="{key}"] button').click()
+            expect(page.locator('#metric-dialog')).to_be_visible()
+            expect(page.locator('#metric-datasource option')).to_have_count(2)
+            expect(page.locator('#metric-name')).to_have_attribute('maxlength', '20')
+            expect(page.locator('#metric-unit')).to_have_attribute('maxlength', '10')
+            page.fill('#metric-name', 'Non ASCII é')
+            assert not page.locator('#metric-name').evaluate('(n)=>n.checkValidity()')
+            page.fill('#metric-name', f'Cluster {index}')
+            page.select_option('#metric-datasource', 'prometheus')
+            expect(page.locator('#metric-uid')).to_have_value('prometheus')
+            for preset, query in [('up', 'sum(up)'), ('cpu', 'node_cpu_seconds_total'),
+                                  ('memory', 'node_memory_MemAvailable_bytes'), ('requests', 'http_requests_total')]:
+                page.select_option('#metric-preset', preset)
+                assert query in page.input_value('#metric-query')
+            page.fill('#metric-query', 'sum(up)')
+            expect(page.locator('#metric-preset')).to_have_value('')
+            page.fill('#metric-unit', 'nodes')
+            if key == 'X':
+                fail = True
+                page.click('#metric-preview')
+                expect(page.locator('#metric-feedback')).to_contain_text('Could not preview')
+                expect(page.locator('#metric-query')).to_have_value('sum(up)')
+            page.click('#metric-preview')
+            expect(page.locator('#metric-value')).to_have_text('42.5')
+            assert key not in metrics
+            if key == 'Q':
+                fail = True
+                page.click('#metric-save')
+                expect(page.locator('#metric-feedback')).to_contain_text('Could not save')
+                expect(page.locator('#metric-name')).to_have_value('Cluster 1')
+                assert 'synthetic-response-must-not-appear' not in page.locator('body').inner_text()
+            page.click('#metric-save')
+            expect(page.locator('#metric-feedback')).to_have_text('Metric saved.')
+            assert metrics[key] == dict(uid='prometheus', name=f'Cluster {index}', query='sum(up)', unit='nodes')
+            shot('metric-'+key)
+            if key == 'X' and not no_display:
+                page.locator('#metric-dialog').screenshot(path=out / 'grafana-editor.png')
+            page.click('#metric-back')
+        page.reload()
+        expect(page.locator('[data-metric="Q"] strong')).to_have_text('Cluster 1')
+        fail_list = True
+        page.locator('[data-metric="Z"] button').click()
+        expect(page.locator('#metric-feedback')).to_contain_text('Enter a UID manually')
+        page.fill('#metric-uid', 'manual-uid')
+        page.click('#metric-preview')
+        expect(page.locator('#metric-value')).to_have_text('42.5')
+        assert posts[-1]['metric']['uid'] == 'manual-uid'
+        fail = True
+        page.click('#metric-clear')
+        expect(page.locator('#metric-feedback')).to_contain_text('Could not clear')
+        assert 'Z' in metrics
+        page.click('#metric-clear')
+        expect(page.locator('#metric-feedback')).to_have_text('Metric cleared.')
+        assert 'Z' not in metrics
+        page.click('#metric-back')
+        expect(page.locator('[data-metric="Z"] strong')).to_have_text('Metric 4')
+        page.locator('[data-metric="Y"] button').click()
+        page.fill('#metric-name', 'Unsaved')
+        page.keyboard.press('Escape')
+        page.locator('[data-metric="Y"] button').click()
+        expect(page.locator('#metric-name')).to_have_value('Cluster 3')
+        page.click('#metric-back')
+
         page.locator('#aws-settings button').click()
         expect(page.locator('#source-title')).to_have_text('Disconnect AWS')
         page.click('#source-back')
@@ -165,11 +267,12 @@ def run(browser, phone=False, no_display=False, legacy=False):
 
     if not legacy and not no_display:
         page.click('a[href="#widgets"]')
-        for label, keys in [('AI Agents', 'EIJL'), ('Grafana', 'GQ'), ('Trello', 'UV'),
+        for label, keys in [('AI Agents', 'EIJL'), ('Grafana', 'GQXYZ' if v8 else 'GQ'), ('Trello', 'UV'),
                             ('Azure', 'N'), ('AWS', 'O')]:
             if page.is_hidden('#widget-hidden-wrap'):
                 page.click('#widget-add')
             group = page.locator('.library-category').filter(has=page.locator('ul[aria-label="' + label + ' widgets"]'))
+            expect(group.locator('summary .source-logo')).to_be_visible()
             if not group.evaluate('d=>d.open'):
                 group.locator('summary').click()
             for key in keys:
@@ -178,8 +281,25 @@ def run(browser, phone=False, no_display=False, legacy=False):
                 if key != keys[-1]:
                     page.click('#widget-add')
                     group.locator('summary').click()
-        assert device['pages'] == 'rbEIJLGQUVNO'
+        assert device['pages'] == ('rbEIJLGQXYZUVNO' if v8 else 'rbEIJLGQUVNO')
+        expect(page.locator('#widget-order .tile-kicker .source-logo')).to_have_count(13 if v8 else 10)
         assert page.locator('#widget-order > li').last.get_attribute('data-key') == 's'
+        if not phone:
+            keys = 'QXYZ' if v8 else 'Q'
+            for key in keys:
+                tile = page.locator(f'#widget-order [data-key="{key}"]')
+                expect(tile.locator('.tile-title')).to_have_text(metrics.get(key, {}).get('name', 'Metric 4'))
+                assert tile.locator('button button').count() == 0
+                tile.get_by_role('button', name='Configure', exact=False).click()
+                expect(page.locator('#metric-title')).to_contain_text(metrics.get(key, {}).get('name', 'Metric 4'))
+                page.click('#metric-back')
+                preview = tile.locator('.tile-preview')
+                position = preview.evaluate('n=>getComputedStyle(n).backgroundPositionX')
+                assert abs(float(position.rstrip('%')) - 8*100/27) < .001
+        else:
+            assert page.locator('.metric-configure').count() == 0
+        if not v8:
+            assert page.locator('.widget-tile[data-key="X"],.widget-tile[data-key="Y"],.widget-tile[data-key="Z"]').count() == 0
         shot('lineup')
         page.get_by_role('button', name='Remove Active agents', exact=True).click()
         expect(page.locator('#widgets-state')).to_contain_text('Layout saved')
@@ -194,5 +314,7 @@ with sync_playwright() as p:
     run(browser, phone=True)
     run(browser, no_display=True)
     run(browser, legacy=True)
+    run(browser, v8=True)
+    run(browser, phone=True, v8=True)
     browser.close()
-    print('Source dialogs, phone readback, no-display setup, legacy compatibility and v7 lineup passed')
+    print('Source dialogs, phone readback, no-display setup, legacy compatibility and v7/v8 metric editor and lineup passed')

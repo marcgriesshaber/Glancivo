@@ -216,6 +216,10 @@ static void report_settings(esp_http_client_handle_t client, const char *nonce)
                 if (settings_mac("report", nonce, report, proof)) {
                     esp_http_client_set_header(client, "X-Meter-Settings-V8-Proof", proof);
                 }
+                report[end + 1] = '8';
+                if (settings_mac("report", nonce, report, proof)) {
+                    esp_http_client_set_header(client, "X-Meter-Settings-V9-Proof", proof);
+                }
             }
         }
         report[v5_end] = 0;
@@ -393,7 +397,7 @@ static fetch_result_t fetch_usage(const meter_endpoint_t *endpoint, http_buffer_
         .user_data = buffer,
         .timeout_ms = 8000,
         .buffer_size = 1536,
-        .buffer_size_tx = 2816,
+        .buffer_size_tx = 3072,
         .disable_auto_redirect = true,
     };
 

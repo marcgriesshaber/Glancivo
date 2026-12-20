@@ -34,13 +34,20 @@ Each widget has ASCII string fields `value`, `label`, `detail`, `note`, `chart`,
 limited to 12, 26, 28, 28 and 84 characters respectively. `chart` is empty;
 nonempty charts would contain digits only. No card titles, descriptions, URLs,
 UIDs, board/member names, raw server errors or response bodies are returned.
-`V.value` is `MM-DD`, `detail` is `YYYY-MM-DD`, and `note` gives `HH:MM UTC`
-or `All day (UTC)`. No upcoming deadline uses `--`.
+Firmware titles are **Due today** for U and **Next deadline** for V.
+`U.value` is the count, with label **Cards**, an optional detail such as
+**2 past due today**, and a useful next-deadline note such as **Next at 14:30**
+or **Tomorrow at 15:30**. `V.value` is the local **HH:MM**, **All day**, or
+**None**; its label is **Today**, **Tomorrow**, or a readable date such as
+**Dec 23** (including the year when different). Its detail gives elapsed time
+remaining, such as **In 2h 30m**, or **Due today** for an all-day deadline.
+Unused fields are blank. Card names and technical timezone labels are omitted.
 
-All day boundaries and comparisons use UTC, independent of host timezone.
-`U` includes earlier deadlines today; `V` excludes elapsed timed deadlines but
-includes an all-day deadline throughout its UTC day. Earlier overdue dates
-are excluded from both. The count covers the selected boards' calendar events,
+Calendar today and displayed times use the companion's system time zone,
+including daylight saving changes. All-day dates keep their written calendar
+date regardless of time zone. `U` includes earlier timed deadlines today;
+`V` excludes elapsed timed deadlines but includes an all-day deadline throughout
+its local calendar day. Earlier overdue dates are excluded from both. The count covers the selected boards' calendar events,
 not an assigned-to-me filter or a guarantee of every card/checklist item.
 
 Parsing uses explicit `DUE` when present, otherwise `DTEND`; `DTSTART` is
@@ -57,7 +64,7 @@ are counted once across feeds; conflicting deadlines for one UID fail closed.
 Floating/local times, recurrence and ambiguous/invalid due dates are not guessed.
 
 An empty configuration returns **Connect Trello**. A valid empty calendar returns
-zero and **No upcoming deadline**. Invalid configuration, malformed calendars,
+zero and **None**. Invalid configuration, malformed calendars,
 unsupported date formats, HTTP/transport errors, redirects, or any failed board
 return **Trello unavailable** for both widgets. Partial board counts are never
 presented as complete results. Feeds must contain a complete VERSION:2.0
@@ -78,7 +85,8 @@ Run the synthetic offline tests (no real credentials or network calls):
 node test/trello.test.mjs
 ```
 
-Tests cover UTC boundaries, real end versus start dates, all-day/exclusive ends,
+Tests cover local date boundaries, positive/negative time zones, short and long
+DST days, clock jumps/repeats, real end versus start dates, all-day/exclusive ends,
 explicit due dates, statuses, deduplication, folded lines/alarms, empty calendars,
 URL restrictions, malformed calendars, invalid dates, transport and HTTP errors,
 partial failures, MIME/UTF-8 validation, body caps and stalled requests/bodies.
