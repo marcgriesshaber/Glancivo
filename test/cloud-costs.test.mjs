@@ -24,7 +24,7 @@ function limits(w) {
 }
 test('exported async API and Azure direct aggregate, selected subscription and budget',async()=>{
   assert.equal(typeof readCloud,'function');
-  const {reader,calls}=fixture('azure');
+  const {reader,calls}=fixture('azure',{platform:'linux'});
   const w=await reader('azure',{subscription,budget:'100'});
   assert.deepEqual(w,{value:'12.50',label:'USD',detail:'Budget 100.00 USD',note:'12.5% used',chart:'99000000000000000000'});limits(w);
   assert.equal(calls.cli[0][0],'az');assert.ok(calls.cli[0][1].includes(subscription));assert.equal(calls.cli[0][2].shell,false);
@@ -33,7 +33,7 @@ test('exported async API and Azure direct aggregate, selected subscription and b
   assert.equal(JSON.parse(o.body).timeframe,'MonthToDate');assert.equal(JSON.parse(o.body).type,'ActualCost');
 });
 test('AWS profile exports credentials only; validate SigV4 independently',async()=>{
-  const {reader,calls}=fixture('aws');const w=await reader('aws',{profile:'owner-work'});limits(w);
+  const {reader,calls}=fixture('aws',{platform:'linux'});const w=await reader('aws',{profile:'owner-work'});limits(w);
   assert.equal(w.note,'Estimated; may change');assert.equal(w.label,'USD');
   assert.deepEqual(calls.cli[0].slice(0,2),['aws',['configure','export-credentials','--format','process','--profile','owner-work']]);
   const [url,o]=calls.http[0];assert.equal(url,'https://ce.us-east-1.amazonaws.com/');
