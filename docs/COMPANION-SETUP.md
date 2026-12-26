@@ -133,9 +133,9 @@ To start interactive setup:
 node scripts/setup.mjs
 ```
 
-The manual assistant defaults to Wi-Fi discovery, not USB flashing. To flash, use a trusted [companion firmware package and recovery image](INSTALLATION.md) for the exact Waveshare board, not the protected standalone provisioning package. Connect a USB data cable. Flashing needs Python 3.10+ with `venv` and `ensurepip` (possibly `python3-venv` on Debian/Ubuntu) and access to PyPI. The assistant asks separately before writing firmware and before downloading the pinned `esptool` into a temporary Python environment. Both menus default to cancel. No global installation is needed. Dry runs, Wi-Fi discovery, and `--skip-flash` do not access USB or install USB tools.
+The manual assistant defaults to Wi-Fi discovery, not USB flashing. To flash, use a trusted [companion firmware package and recovery image](INSTALLATION.md) for the exact Waveshare board, not the protected standalone provisioning package. Connect a USB data cable. Flashing needs Python 3.10+ with `venv` and `ensurepip` (possibly `python3-venv` on Debian/Ubuntu) and access to PyPI. The assistant asks separately before writing firmware and before downloading the pinned `esptool` into a temporary Python environment. Both menus default to cancel. No global installation is needed. Dry runs and Wi-Fi discovery do not access USB. With `--skip-flash --phone-setup` the assistant uses USB for pairing only.
 
-Identify the port yourself; it does not prove which board is attached. If several identical displays are connected, disconnect the others. Scan again or use the Windows unplug-and-reconnect option if the port is missing. Leave USB connected until the assistant confirms the write and the board restarts. On Windows phone setup, leave it connected until pairing information has been transferred.
+Identify the port yourself; it does not prove which board is attached. If several identical displays are connected, disconnect the others. Scan again or use the Windows unplug-and-reconnect option if the port is missing. Leave USB connected until the assistant confirms the write and the board restarts. For phone setup, leave it connected until pairing information has been transferred.
 
 ## Sign in, start the service, and pair
 

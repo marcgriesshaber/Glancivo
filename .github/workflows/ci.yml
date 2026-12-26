@@ -35,9 +35,9 @@ jobs:
         if: runner.os == 'Windows'
         shell: powershell
         run: ./test/windows-recovery-test.ps1
-      - name: Exercise packaged USB pairing over a macOS serial terminal
-        if: runner.os == 'macOS'
-        run: python test/mac-usb-pair-test.py fixture-install/scripts/pair-usb-macos.py
+      - name: Exercise packaged USB pairing over a POSIX serial terminal
+        if: runner.os != 'Windows'
+        run: python test/posix-usb-pair-test.py fixture-install/scripts/pair-usb-posix.py
       - name: Exercise the packaged Windows service through the native SCM
         if: runner.os == 'Windows'
         run: ./test/windows-native-service-test.ps1 -Package ./fixture-install

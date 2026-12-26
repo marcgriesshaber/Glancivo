@@ -2,7 +2,7 @@
 # Parse the whole launcher before doing anything when piped into bash.
 {
     set -eu
-    expected='a5d44a3377f37862c49bb959ddf7811dce511c18ab2a08a15d92996533e1736c'
+    expected='3a861c5482999c3dc3544fa3b18b71710458735aa436a3224d1922c593ea2e01'
     raw='https://raw.githubusercontent.com/marcgriesshaber/Glancivo'
     fail() { printf '%s\n' "$1" >&2; exit 1; }
 
@@ -25,7 +25,7 @@
     bootstrap=$tmp/release-install.py
     verified=false
     # Keep a commit with the pinned bytes available before merge and during raw-cache skew.
-    for ref in main 45103d9dd7418b204ba9c0cd2261e7836cd1b41c; do
+    for ref in main fcf5437a2fb71b8239462d30605ccea45b59f0f5; do
         printf 'Glancivo: downloading the installer (%s, up to 30 seconds)...\n' "$ref" >&2
         if status=$(curl -q --fail --silent --show-error --max-time 30 \
             --output "$bootstrap" --write-out '%{http_code}' "$raw/$ref/scripts/release-install.py") &&

@@ -40,7 +40,7 @@ scripts/release-install.py
 scripts/prepare-ble-windows.ps1
 scripts/prepare-windows.ps1
 scripts/pair-usb.ps1
-scripts/pair-usb-macos.py
+scripts/pair-usb-posix.py
 scripts/run-host-hidden.ps1
 scripts/setup.mjs
 scripts/start-host.ps1

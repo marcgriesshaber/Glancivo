@@ -1,7 +1,7 @@
 #Requires -Version 5.1
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
-$expected = 'a5d44a3377f37862c49bb959ddf7811dce511c18ab2a08a15d92996533e1736c'
+$expected = '3a861c5482999c3dc3544fa3b18b71710458735aa436a3224d1922c593ea2e01'
 $raw = 'https://raw.githubusercontent.com/marcgriesshaber/Glancivo'
 
 if ($expected -cnotmatch '^[0-9a-f]{64}$') {
@@ -77,7 +77,7 @@ try {
     $bootstrap = [IO.Path]::GetTempFileName()
     $verified = $false
     # Keep a commit with the pinned bytes available before merge and during raw-cache skew.
-    foreach ($ref in 'main', '45103d9dd7418b204ba9c0cd2261e7836cd1b41c') {
+    foreach ($ref in 'main', 'fcf5437a2fb71b8239462d30605ccea45b59f0f5') {
         Write-Host "Glancivo: downloading the installer bootstrap ($ref, up to 30 seconds)..."
         try {
             $download = $client.GetByteArrayAsync("$raw/$ref/scripts/release-install.py")
