@@ -1,12 +1,14 @@
 # Pair a display with its companion host
 
-## Windows and macOS: Wi-Fi setup on the display and phone
+## Windows, macOS and Linux: Wi-Fi setup on the display and phone
 
 Use the companion firmware built with `sdkconfig.defaults;sdkconfig.phone-setup`.
 This profile uses Wi-Fi for the companion connection. In the setup command, pass
-`--phone-setup --port COM3` on Windows or `--phone-setup --port /dev/cu.usbmodem…` on macOS (replace the example with the actual USB port). New-display setup reuses the selected USB port automatically; no Host ID or token needs to be typed. Add
+`--phone-setup --port COM3` on Windows or `--phone-setup --port /dev/cu.usbmodem…` on macOS or `--phone-setup --port /dev/ttyACM0` on Linux (replace the example with the actual USB port). New-display setup reuses the selected USB port automatically; no Host ID or token needs to be typed. Add
 `--bundle ZIP --sha256 HASH` to flash a trusted baseline package first, or
 `--skip-flash` when compatible firmware is already installed.
+
+On Linux, use the current USB serial port. After flashing, the display may reconnect under a different number. The assistant matches its USB serial number. If permission is denied, check read/write access to the new device node, then resume with `--skip-flash --phone-setup --port /dev/ttyACM1` using the verified port.
 
 Keep the PC on its usual network and leave the display connected by USB. The
 assistant starts the companion and sends its pairing identity over USB. Scan the

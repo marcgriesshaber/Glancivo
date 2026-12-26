@@ -1371,7 +1371,7 @@ def main(argv=None):
     flash.add_argument('--flash-only', action='store_true')
     flash.add_argument('--service-only', action='store_true', help='install only the companion, without any device setup')
     parser.add_argument('--skip-pairing', action='store_true')
-    parser.add_argument('--phone-setup', action='store_true', help='pair over USB and enter Wi-Fi details on a phone (Windows and macOS)')
+    parser.add_argument('--phone-setup', action='store_true', help='pair over USB and enter Wi-Fi details on a phone (Windows, macOS and Linux)')
     parser.add_argument('--port', metavar='USB_PORT')
     args = parser.parse_args(argv)
     if args.supervised_update and (not args.update_companion or args.draft or args.dry_run or not args.version

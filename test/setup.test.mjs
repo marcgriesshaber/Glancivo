@@ -163,7 +163,8 @@ test("phone setup installs the host, sends identity by USB and waits for fresh W
   assert.ok(output.every((line) => !line.includes(identity.pairingToken)));
 });
 
-for (const [platform, selected, python] of [['win32', 'COM3', 'py'], ['darwin', '/dev/cu.usbmodem123', 'python3']])
+for (const [platform, selected, python] of [['win32', 'COM3', 'py'], ['darwin', '/dev/cu.usbmodem123', 'python3'],
+  ['linux', '/dev/ttyACM0', 'python3']])
 test(`${platform} release setup reuses the selected USB port and the running owner service`, async () => {
   const { calls, questions, options } = harness({ platform, answers: [true] });
   const identity = { hostId: "test-host", pairingToken: "secret".repeat(7) };
@@ -171,15 +172,17 @@ test(`${platform} release setup reuses the selected USB port and the running own
   options.flash = (_exe, args) => {
     assert.ok(args.includes("--structured-prompts"));
     assert.ok(!args.some((arg) => arg.startsWith("--port=")));
-    return { status: 0, port: selected };
+    return { status: 0, port: selected, serial: platform === "linux" ? "fixture-serial" : undefined };
   };
-  options.usbPair = (port, candidate) => {
+  options.usbPair = (port, candidate, env, pythonPath, serial) => {
     assert.equal(port, selected);
+    if (platform === "linux") assert.equal(serial, "fixture-serial");
     assert.equal(candidate, identity);
     paired = true;
     return { status: 0 };
   };
   options.local = async (route) => {
+    if (route === "/healthz") return { v: 1, release: "2.0.0", transport: { wifi: "listening" } };
     if (route === "/api/host") return identity;
     if (route === "/api/transports") {
       assert.equal(paired, true);
@@ -187,9 +190,27 @@ test(`${platform} release setup reuses the selected USB port and the running own
     }
     return fresh();
   };
-  assert.equal(await setup(["--bundle", "bundle.zip", "--sha256", digest], options), 0);
+  assert.equal(await setup(["--new-display", "--bundle", "bundle.zip", "--sha256", digest, "--keep-service=2.0.0"], options), 0);
   assert.equal(questions.length, 1);
   assert.deepEqual(calls.map(([name]) => name), [python, "install-display.py"]);
+});
+
+test("Linux USB pairing resumes without flashing and rejects unrelated serial ports", async () => {
+  const { options, calls } = harness({ answers: [true] });
+  const args = ["--skip-flash", "--phone-setup", "--port"];
+  await assert.rejects(() => setup([...args, "/dev/ttyS0"], options), /USB serial/);
+  options.local = async (route) => {
+    if (route === "/api/host") return { hostId: "test-host", pairingToken: "x".repeat(40) };
+    if (route === "/api/transports") return { v: 1, wifi: { enabled: true,
+      lastAuthenticatedRemoteAddress: "192.168.1.10", lastAuthenticatedAt: new Date(Date.now() + 100).toISOString() } };
+    return fresh();
+  };
+  options.usbPair = (port) => {
+    assert.equal(port, "/dev/ttyACM1");
+    return { status: 0 };
+  };
+  assert.equal(await setup([...args, "/dev/ttyACM1"], options), 0);
+  assert.ok(calls.every(([name]) => !["install-display.py", "pair-display.mjs"].includes(name)));
 });
 
 test("owner login is private, and the service runs before pairing without flashing again", async (t) => {

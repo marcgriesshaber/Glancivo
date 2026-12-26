@@ -1,8 +1,9 @@
-"""Send the local companion identity over the single owner-selected macOS USB port."""
+"""Send the local companion identity over the single owner-selected USB port."""
 import errno
 import fcntl
 import json
 import os
+from pathlib import Path
 import re
 import select
 import stat
@@ -55,12 +56,37 @@ def exchange(fd, message, deadline):
         termios.tcsetattr(fd, termios.TCSANOW, saved)
 
 
-def main(port):
-    if sys.platform != 'darwin' or not re.fullmatch(r'/dev/(cu|tty)\.usb(modem|serial)[A-Za-z0-9._-]*', port):
+def linux_port(serial, sysfs=Path('/sys/class/tty')):
+    matches = []
+    for tty_path in sysfs.glob('ttyACM*'):
+        try:
+            if (tty_path / 'device/../serial').read_text().strip() == serial:
+                matches.append('/dev/' + tty_path.name)
+        except FileNotFoundError:
+            continue  # USB device is still re-enumerating.
+    if len(matches) > 1:
+        raise ValueError('Ambiguous USB serial number')
+    return matches[0] if matches else None
+
+
+def main(port, serial=None):
+    if sys.platform == 'linux':
+        if not re.fullmatch(r'/dev/ttyACM[0-9]+', port):
+            raise ValueError('Not a Linux USB serial port')
+        if serial is None:
+            serial = (Path('/sys/class/tty') / Path(port).name / 'device/../serial').read_text().strip()
+        if not re.fullmatch(r'[A-Za-z0-9:._-]{1,128}', serial):
+            raise ValueError('Invalid USB serial number')
+    elif sys.platform != 'darwin' or serial or not re.fullmatch(r'/dev/(cu|tty)\.usb(modem|serial)[A-Za-z0-9._-]*', port):
         raise ValueError('Not a macOS USB serial port')
     message = frame(json.loads(sys.stdin.buffer.read(4097)))
     deadline = time.monotonic() + 120
     while time.monotonic() < deadline:
+        if serial:
+            port = linux_port(serial)
+            if not port:
+                time.sleep(.25)
+                continue
         try:
             fd = os.open(port, os.O_RDWR | os.O_NONBLOCK | os.O_NOCTTY | os.O_NOFOLLOW)
         except OSError as exc:
@@ -69,8 +95,13 @@ def main(port):
             time.sleep(.25)
             continue
         try:
-            if not stat.S_ISCHR(os.fstat(fd).st_mode):
+            info = os.fstat(fd)
+            if not stat.S_ISCHR(info.st_mode):
                 raise ValueError('Not a serial device')
+            if serial:
+                device = Path(f'/sys/dev/char/{os.major(info.st_rdev)}:{os.minor(info.st_rdev)}')
+                if (device / 'device/../serial').read_text().strip() != serial:
+                    raise ValueError('USB device changed')
             fcntl.ioctl(fd, termios.TIOCEXCL)
             return exchange(fd, message, deadline)
         finally:
@@ -80,9 +111,11 @@ def main(port):
 
 if __name__ == '__main__':
     try:
-        ok = len(sys.argv) == 2 and main(sys.argv[1])
+        ok = len(sys.argv) in (2, 3) and main(*sys.argv[1:])
     except (OSError, ValueError, TypeError, AttributeError, termios.error):
         ok = False  # Never include device input or credentials in diagnostics.
     if not ok:
+        if sys.platform == 'linux':
+            print('Check read/write access to the current /dev/ttyACM port after the display restarts.', file=sys.stderr)
         print('No USB pairing confirmation. Keep USB connected, open Wi-Fi setup on the display and retry.', file=sys.stderr)
     sys.exit(0 if ok else 1)

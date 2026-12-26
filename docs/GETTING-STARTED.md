@@ -34,7 +34,7 @@ Use **↑/↓** to select, **Enter** to confirm, or **Esc** to cancel:
 - **Install the companion service only:** Installs the service without USB or pairing. The installer asks for permission before allowing access from your local network. If the signed companion is already installed, you can start it (or leave it running) or explicitly check for and install a signed update. Neither choice changes pairing. For a missing service registration, use `--service-only --version TAG` with the exact installed tag.
 - **Set up a new display:** Flashes companion firmware over USB, then guides you through pairing. **This clears saved Wi-Fi, pairing, and display settings.** Confirm the board model and select the display's USB port. If you cannot see it, select **Scan ports again**. If the board stays in download mode after flashing, briefly press **RESET** without holding **BOOT**. A new companion installation asks separately for LAN permission.
 
-On **Windows**, leave USB connected so the assistant can transfer pairing details. Scan the QR code on step **1/3** with your phone, join the display's temporary Wi-Fi network, and select your 2.4 GHz home network on the setup page. On **Linux and macOS**, follow the assistant's instructions for [local pairing](PAIR-DISPLAY.md).
+On **Windows, macOS and Linux**, leave USB connected so the assistant can transfer pairing details. Scan the QR code on step **1/3** with your phone, join the display's temporary Wi-Fi network, and select your 2.4 GHz home network on the setup page. See [local pairing](PAIR-DISPLAY.md) for USB access and retry instructions.
 
 Once live quotas appear on the display, you can power it from a USB adapter. Keep the companion computer awake on your home network.
 

@@ -1,5 +1,5 @@
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, realpathSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
 import http from "node:http";
 import { createInterface } from "node:readline";
 import { setTimeout as delay } from "node:timers/promises";
@@ -77,8 +77,21 @@ async function usbAnswer(message, { prompt, select }) {
   return answer;
 }
 
+// The ESP32 can re-enumerate on a different ttyACM number after flashing.
+function linuxSerial(port) {
+  if (process.platform !== "linux" || !phoneSetupPort("linux", port)) return;
+  try {
+    const serial = readFileSync('/sys/class/tty/' + path.basename(port) + '/device/../serial', 'utf8').trim();
+    if (/^[A-Za-z0-9:._-]{1,128}$/.test(serial)) return serial;
+  } catch {
+    // A missing serial number requires explicit port selection after flashing.
+  }
+}
+
 async function flashUsb(exe, args, { env, select, prompt }) {
   // Only Node reads the console. The flasher reports the verified USB port after writing.
+  const explicitPort = args.find(arg => arg.startsWith('--port='))?.slice('--port='.length);
+  let serial = linuxSerial(explicitPort);
   const child = spawn(exe, args, { cwd: root, env, windowsHide: true, stdio: ["pipe", "pipe", "pipe"] });
   let diagnostics = "", timer;
   child.stderr.setEncoding("utf8").on("data", (chunk) => { diagnostics = (diagnostics + chunk).slice(-4096); });
@@ -125,6 +138,9 @@ async function flashUsb(exe, args, { env, select, prompt }) {
       }
       diagnostics = "";
       const answer = await usbAnswer(message, { select, prompt });
+      if (message.step === 'port-selection') {
+        serial = linuxSerial(message.choices.find(choice => choice.answer === answer)?.device);
+      }
       await new Promise((resolve, reject) => child.stdin.write(`${answer}\n`, (error) => error ? reject(error) : resolve()));
     }
   } finally {
@@ -139,7 +155,7 @@ async function flashUsb(exe, args, { env, select, prompt }) {
     }
   }
   if (spawnError) throw spawnError;
-  return { ...result, port };
+  return { ...result, port, serial };
 }
 
 function run(command, args, { quiet = false, capture = false, env } = {}) {
@@ -191,15 +207,16 @@ export function hasFreshOwnerUsage(result, now = Date.now()) {
 }
 
 function phoneSetupPort(platform, port) {
+  if (platform === 'linux') return /^\/dev\/ttyACM[0-9]+$/.test(port ?? '');
   return platform === 'win32' ? /^COM[1-9][0-9]*$/i.test(port ?? '') : platform === 'darwin' &&
     /^\/dev\/(cu|tty)\.usb(modem|serial)[A-Za-z0-9._-]*$/.test(port ?? '');
 }
 
 export async function setup(argv, { execute = run, prompt = ask, select = choose, log = console.log, local = getLocal,
   flash = flashUsb,
-  usbPair = (port, identity, env, python) => spawnSync(platform === 'darwin' ? python : powershell,
-    platform === 'darwin' ? ['-I', '-B', script('pair-usb-macos.py'), port] :
-    ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script("pair-usb.ps1"), "-Port", port],
+  usbPair = (port, identity, env, python, serial) => spawnSync(platform === 'win32' ? powershell : python,
+    platform === 'win32' ? ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script("pair-usb.ps1"), "-Port", port] :
+    ['-I', '-B', script('pair-usb-posix.py'), port, ...(serial ? [serial] : [])],
     { env, input: JSON.stringify(identity), stdio: ["pipe", "inherit", "inherit"], timeout: 130_000, windowsHide: true }),
   resolveCodex = resolveCodexCommand, resolveClaude = findClaude, tty = process.stdin.isTTY && process.stderr.isTTY,
   pause = delay, platform = process.platform, uid = process.getuid?.() } = {}) {
@@ -214,7 +231,7 @@ export async function setup(argv, { execute = run, prompt = ask, select = choose
     log("Usage: node scripts/setup.mjs [--dry-run] [--service-only | --skip-flash | --flash-only] [--skip-pairing] [--bundle ZIP --sha256 TRUSTED_HASH] [--port USB_PORT]");
     log("Use --flash-only on the USB computer and --skip-flash on the companion host or to resume without rewriting the display.");
     log("Use --skip-pairing to defer pairing or pair from another Wi-Fi computer. Exit 2 means setup verification is incomplete.");
-    log("Windows and macOS: use --phone-setup --port USB_PORT to pair over USB and enter only Wi-Fi details on the phone.");
+    log("Windows, macOS and Linux: use --phone-setup --port USB_PORT to pair over USB and enter only Wi-Fi details on the phone.");
     return 0;
   }
   const phone = opts["phone-setup"];
@@ -223,9 +240,10 @@ export async function setup(argv, { execute = run, prompt = ask, select = choose
     throw new Error("These options cannot be combined. Run the installer with --help for supported options.");
   }
   let phonePort = phone ? opts.port : undefined;
+  let phoneSerial;
   let pairPython = 'python3';
   if (phone && (!phoneSetupPort(platform, opts.port) || only || opts["skip-pairing"])) {
-    throw new Error("--phone-setup requires the selected Windows COM or macOS USB serial port.");
+    throw new Error("--phone-setup requires the selected COM, macOS USB serial or Linux /dev/ttyACM port.");
   }
   if ((skip && (only || opts.bundle !== undefined || opts.sha256 !== undefined || (opts.port !== undefined && !phone)))
       || (opts.sha256 !== undefined && !opts.bundle) || (opts.bundle !== undefined && !opts.bundle)) {
@@ -296,6 +314,11 @@ export async function setup(argv, { execute = run, prompt = ask, select = choose
         const port = flashed.port ?? opts.port;
         if (!only && !opts["skip-pairing"] && phoneSetupPort(platform, port)) {
           phonePort = port;
+          phoneSerial = flashed.serial;
+          if (platform === 'linux' && !phoneSerial) {
+            log("USB serial number unavailable. Confirm the current display port and resume with --skip-flash --phone-setup --port USB_PORT.");
+            return 2;
+          }
         }
         if (!phonePort && !await confirm("Did the display start after flashing?", "Yes, the display started")) return 1;
       }
@@ -392,7 +415,7 @@ export async function setup(argv, { execute = run, prompt = ask, select = choose
     const identity = await local("/api/host");
     if (!identity) throw new Error("Cannot read the local companion identity. Keep the service running and retry.");
     log("Leave USB connected until the display confirms pairing. Hold its touchscreen for five seconds to reopen Wi-Fi setup.");
-    requireOk(usbPair(phonePort, identity, env, pairPython), "USB pairing did not complete. Retry with --skip-flash --phone-setup --port " + phonePort + ".");
+    requireOk(usbPair(phonePort, identity, env, pairPython, phoneSerial), "USB pairing did not complete. Check access to the current display port and retry with --skip-flash --phone-setup --port USB_PORT.");
     const since = Date.now();
     log("USB pairing confirmed. Scan the QR code with your phone and choose your home Wi-Fi in the setup page.");
     log("Keep this computer on your home network and other paired displays turned off while setup verifies the connection...");
